@@ -164,6 +164,6 @@ Bundled third-party code keeps its own license:
 
 - `components/m5_tab5_component`, `components/m5_tab5_keyboard_component` —
   M5Stack, MIT / Apache-2.0 (see SPDX headers)
-- `components/meshtastic_protos/nanopb` — nanopb, zlib license
+- `components/meshtastic_protos/nanopb` — nanopb 0.4.9.1, unchanged, zlib license (its `LICENSE.txt`)
 - `components/meshtastic_protos/proto` — generated from
   [meshtastic/protobufs](https://github.com/meshtastic/protobufs), GPL-3.0
