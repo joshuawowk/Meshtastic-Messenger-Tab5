@@ -9,7 +9,7 @@
  * M1 connects to a fixed test radio (PRD §4 reference node). Runtime device
  * selection lands in M5.
  *
- * Ordering: the board must be powered (wlan_power) and esp_hosted_init() +
+ * Ordering: the board must be powered (wlan_power) and esp_hosted_connect_to_slave() + the C6 BT controller +
  * nimble_port_init() must have succeeded before ble_transport_start().
  */
 #pragma once

@@ -1,12 +1,8 @@
 # ============================================================================
-# Tab5-Meshtastic v2 — host (ESP32-P4) sdkconfig defaults
+# Meshtastic Messenger — host (ESP32-P4) sdkconfig defaults
 #
-# This file pins the known-good esp-hosted / esp_wifi_remote / NimBLE stack
-# (PRD §4) so the BLE transport added in M1 is purely additive. M0's firmware
-# brings up the board + display + LVGL shell only; it does NOT yet call
-# esp_hosted_init() / nimble_port_init(). The config below is carried verbatim
-# from the proven ../Tab5-Meshtastic build — do not "clean up" the SDIO pins or
-# the hosted-BT prerequisites; they are load-bearing.
+# The esp-hosted section matches the C6's esp-hosted 2.12 slave; the SDIO pins and the hosted-BT
+# prerequisites are load-bearing, do not "clean them up".
 # ============================================================================
 
 CONFIG_IDF_TARGET="esp32p4"
@@ -37,12 +33,19 @@ CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
 # --- LVGL memory: use the C-lib allocator (ESP-IDF heap) instead of LVGL's
 # small static builtin pool. A busy mesh's node list creates hundreds of LVGL
 # objects and OOM-crashed the LVGL task against the 64KB builtin pool; routing
-# allocations through malloc() lets them spill into the 32MB PSRAM. Lower the
-# SPIRAM "always internal" threshold so those mid-size object allocations are
-# allowed to fall back to PSRAM once internal RAM is pressured. ---
+# allocations through malloc() lets them spill into the 32MB PSRAM once internal
+# RAM runs short. ---
 # CONFIG_LV_USE_BUILTIN_MALLOC is not set
 CONFIG_LV_USE_CLIB_MALLOC=y
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256
+# Allocations below 4 KB go to internal RAM first (then PSRAM). A lower value lets FreeRTOS task control
+# blocks land in PSRAM, and with esp-hosted 2.12 a timer task's TCB failed xPortCheckValidTCBMem at boot
+# (boot loop, seen in MeshCore Messenger). 32 KB of internal RAM stays reserved for DMA and internal-only use.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768
+# 64-byte L2 lines: PSRAM DMA buffers must be aligned to the L2 line, and esp-hosted aligns its transport
+# buffers to 64. With 128-byte lines SDMMC transfers failed the alignment check.
+CONFIG_CACHE_L2_CACHE_256KB=y
+CONFIG_CACHE_L2_CACHE_LINE_64B=y
 
 # --- LVGL fonts for the UI type scale (design: 13/16/18/26) ---
 CONFIG_LV_FONT_MONTSERRAT_14=y
@@ -54,34 +57,32 @@ CONFIG_LV_FONT_MONTSERRAT_40=y
 CONFIG_LV_FONT_DEFAULT_MONTSERRAT_16=y
 
 # ============================================================================
-# esp-hosted: P4 <-> C6 over SDIO (values copied verbatim from the known-good
-# M5Tab5-UserDemo/platforms/tab5 config — do not change the pins).
+# esp-hosted 2.12: P4 <-> C6 over SDIO. The host must match the C6's esp-hosted slave, which is 2.12.x on
+# current Tab5s (2.12.16 under Sentinel; never reflash the C6). Same settings as the other Sentinel apps
+# (MeshCore Messenger, sentinel-components sapp_net); do not change the pins.
 # ============================================================================
-CONFIG_ESP_HOSTED_ENABLED=y
-CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
-CONFIG_ESP_HOSTED_IDF_SLAVE_TARGET="esp32c6"
-CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_LOW=y
-CONFIG_ESP_HOSTED_SDIO_OPTIMIZATION_RX_STREAMING_MODE=y
-CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=15
-CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
-CONFIG_ESP_HOSTED_SDIO_BUS_WIDTH=4
-CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=40000
-CONFIG_ESP_HOSTED_SDIO_PIN_CMD=13
-CONFIG_ESP_HOSTED_SDIO_PIN_CLK=12
-CONFIG_ESP_HOSTED_SDIO_PIN_D0=11
-# D1 in 4-bit mode is taken from the PRIV symbol, which defaults to 15 on the
-# P4 (collides with Slave_Reset=15!). Must set it to 10 explicitly.
-CONFIG_ESP_HOSTED_SDIO_PRIV_PIN_D1_4BIT_BUS=10
-CONFIG_ESP_HOSTED_SDIO_PIN_D1=10
-CONFIG_ESP_HOSTED_SDIO_PIN_D2=9
-CONFIG_ESP_HOSTED_SDIO_PIN_D3=8
-CONFIG_ESP_HOSTED_GPIO_SLAVE_RESET_SLAVE=15
-CONFIG_ESP_HOSTED_RESET_GPIO_ACTIVE_LOW=y
-
-# esp_wifi_remote routes the Wi-Fi/BT radio to the hosted C6 slave.
-CONFIG_ESP_WIFI_REMOTE_ENABLED=y
+CONFIG_ESP_HOST_WIFI_ENABLED=n
 CONFIG_ESP_WIFI_REMOTE_LIBRARY_HOSTED=y
 CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+CONFIG_ESP_HOSTED_P4_DEV_BOARD_NONE=y
+CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
+CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CLK_SLOT_1=12
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CMD_SLOT_1=13
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D0_SLOT_1=11
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D1_4BIT_BUS_SLOT_1=10
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D2_4BIT_BUS_SLOT_1=9
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D3_4BIT_BUS_SLOT_1=8
+CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=15
+# The C6 slave sends in streaming mode (several packets per SDIO transfer); 2.12 aborts at boot if the host
+# does not match.
+CONFIG_ESP_HOSTED_SDIO_OPTIMIZATION_RX_STREAMING_MODE=y
+# 2.12 preallocates ~90 KB of transport buffers in a C constructor, before the scheduler starts. In internal RAM
+# that leaves too little to create the main task (boot loop), so they go to PSRAM (needs the 64-byte L2 line).
+CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
+CONFIG_ESP_HOSTED_SDIO_TX_Q_SIZE=20
+CONFIG_ESP_HOSTED_SDIO_RX_Q_SIZE=20
 
 # ============================================================================
 # Bluetooth: NimBLE host on the P4, controller is REMOTE (on the C6 via hosted).
@@ -94,8 +95,9 @@ CONFIG_BT_CONTROLLER_DISABLED=y
 CONFIG_BT_NIMBLE_TRANSPORT_UART=n
 CONFIG_BT_NIMBLE_CRYPTO_STACK_MBEDTLS=y
 
-# Route NimBLE's HCI to the hosted (C6) controller.
+# Route NimBLE's HCI to the hosted (C6) controller (VHCI over the SDIO link).
 CONFIG_ESP_HOSTED_ENABLE_BT_NIMBLE=y
+CONFIG_ESP_HOSTED_NIMBLE_HCI_VHCI=y
 
 # We are a central talking to a Meshtastic radio peripheral.
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=y

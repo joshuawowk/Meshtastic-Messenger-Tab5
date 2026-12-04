@@ -40,6 +40,10 @@ jobs:
         run: >-
           sed -i "s#^      path: .*/components/m5_tab5_component\$#      path: /app/${{ github.repository }}/components/m5_tab5_component#"
           dependencies.lock && grep -n "m5_tab5_component$" dependencies.lock
+      # The sed above leaves the tree modified, so git describe would say "<tag>-dirty". ESP-IDF takes the app
+      # version from version.txt when the project sets none, so the image carries exactly the tag.
+      - name: Set the app version to the tag
+        run: echo "$TAG" > version.txt
       - name: Build and merge
         uses: espressif/esp-idf-ci-action@v1
         with:

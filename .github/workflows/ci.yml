@@ -50,6 +50,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: meshtastic-messenger
+          # dependencies.lock: after a manifest change the component manager re-solves it in the build; take
+          # the solved file from here and commit it.
           path: |
             build/*.bin
             build/*.elf
+            dependencies.lock
