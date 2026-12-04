@@ -44,9 +44,7 @@ jobs:
         with:
           esp_idf_version: v5.4.4
           target: esp32p4
-          # On a configure failure, show what the component manager recorded (the IDF message omits the option name).
-          command: >-
-            idf.py build || { for f in $(grep -rIl -i -e kconfig -e missing build --exclude-dir=esp-idf 2>/dev/null | grep -v -e "\.c$" -e "\.h$" | head -20); do echo "== $f"; grep -i -m8 -e missing -e "\$CONFIG" "$f"; done; exit 1; }
+          command: idf.py build
       - uses: actions/upload-artifact@v4
         with:
           name: meshtastic-messenger
