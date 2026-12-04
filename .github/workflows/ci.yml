@@ -32,6 +32,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+      # dependencies.lock pins the component versions the app was proven with, but the component manager stores a
+      # local component by absolute path. Point it at this checkout as the build container mounts it; a relative
+      # path makes the manager re-solve to newer versions, which do not configure.
+      - name: Point the lock file at this checkout
+        run: >-
+          sed -i "s#^      path: .*/components/m5_tab5_component\$#      path: /app/${{ github.repository }}/components/m5_tab5_component#"
+          dependencies.lock && grep -n "m5_tab5_component$" dependencies.lock
       - name: Build
         uses: espressif/esp-idf-ci-action@v1
         with:
