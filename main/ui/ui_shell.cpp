@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — app shell (UI layer).
+ * Meshtastic Messenger — app shell (UI layer).
  *
  * Static chrome (rail / status bar / content panels) plus a refresh timer that
  * is the ONLY BLE→UI channel: it runs on the LVGL task, reads an immutable
@@ -14,6 +14,7 @@
 #include "ble_transport.h"
 #include "local_transport.h"
 #include "keypad.h"
+#include "launcher.h"
 
 #include "lvgl.h"
 #include "lvgl_port.h"
@@ -104,6 +105,8 @@ struct ShellState {
     lv_obj_t* mgr_foot   = nullptr;   /* "Scan for devices" footer (BLE mode only) */
     lv_obj_t* tr_btn[2]  = {};        /* connection chooser: 0 BLE radio, 1 this Tab5's LoRa module */
     lv_obj_t* scan_btn   = nullptr;   /* "Scan for devices"          */
+    lv_obj_t* leave_btn  = nullptr;   /* "Return to Sentinel" / "Return to Launcher" (only under a launcher) */
+    uint32_t  leave_armed = 0;        /* lv_tick_get() of the first press; 0 = not armed */
     lv_obj_t* disco_back = nullptr;
     lv_obj_t* disco_rescan = nullptr;
     lv_obj_t* pin_key[11] = {};       /* PIN pad: digits 0-9, [10] = backspace */
@@ -298,6 +301,7 @@ void kb_sync(bool fresh, uint32_t want_node = 0)
             }
             kb_add_static(S.scan_btn);
         }
+        if (S.leave_btn) kb_add_static(S.leave_btn);
         land = S.tr_btn[settings_get_transport() == TRANSPORT_LOCAL ? 1 : 0];   /* the one in use */
     } else if (S.radio_view == 1) {                        /* radio: discovery */
         kb_add_static(S.disco_back);
@@ -374,6 +378,7 @@ void populate_detail(void);
 void append_messages(void);
 void radio_refresh(void);
 void rebuild_manager(void);
+void leave_expire(void);
 void rebuild_discovery(void);
 void radio_show(int view);
 
@@ -728,6 +733,7 @@ void refresh_cb(lv_timer_t*)
 
     /* radio tab: live status + discovery results */
     if (S.active == 2) radio_refresh();
+    leave_expire();
 }
 
 /* The live Nodes tab: header (title + count + sort chips) over a scrolling list. */
@@ -1231,6 +1237,44 @@ void apply_transport(int t)
 
 void transport_cb(lv_event_t* e) { apply_transport((int)(intptr_t)lv_event_get_user_data(e)); }
 
+/* ---- return to the launcher (Sentinel or bmorcelli/Launcher): press twice within 3 s ---- */
+
+constexpr uint32_t LEAVE_CONFIRM_MS = 3000;
+
+void leave_label(bool armed)
+{
+    if (!S.leave_btn) return;
+    char t[40];
+    if (armed) snprintf(t, sizeof(t), "Press again to leave");
+    else snprintf(t, sizeof(t), LV_SYMBOL_HOME "  Return to %s", launcher_name());
+    set_text(lv_obj_get_child(S.leave_btn, 0), t);
+}
+
+void leave_now_cb(lv_timer_t*) { launcher_return(); }
+
+void leave_cb(lv_event_t*)
+{
+    if (S.leave_armed && lv_tick_elaps(S.leave_armed) < LEAVE_CONFIRM_MS) {
+        char t[48];
+        snprintf(t, sizeof(t), "returning to %s...", launcher_name());
+        if (S.mgr_status) set_text(S.mgr_status, t);
+        lv_timer_t* tm = lv_timer_create(leave_now_cb, 300, nullptr);
+        lv_timer_set_repeat_count(tm, 1);
+        return;
+    }
+    S.leave_armed = lv_tick_get() | 1;   /* never 0 */
+    leave_label(true);
+}
+
+/* Undo a first press that was not followed by a second one in time. */
+void leave_expire(void)
+{
+    if (S.leave_armed && lv_tick_elaps(S.leave_armed) >= LEAVE_CONFIRM_MS) {
+        S.leave_armed = 0;
+        leave_label(false);
+    }
+}
+
 void rebuild_manager(void)
 {
     if (!S.mgr_list) return;
@@ -1409,6 +1453,12 @@ lv_obj_t* make_radio_panel(lv_obj_t* parent)
     hairline_side(mh, LV_BORDER_SIDE_BOTTOM);
     label(mh, "Radios", FONT_ROW, C_HI);
     S.mgr_status = label(mh, "", FONT_META, C_DIM);
+    if (launcher_name()) {   /* started by Sentinel or another launcher: offer the way back */
+        lv_obj_t* msp = box(mh, 0, 1);
+        lv_obj_set_flex_grow(msp, 1);
+        S.leave_btn = make_btn(mh, "", leave_cb, nullptr, C_SURF, C_HI, 260, 40);
+        leave_label(false);
+    }
     lv_obj_t* tr = box(mgr, lv_pct(100), 56);
     flex_row(tr);
     lv_obj_set_style_pad_hor(tr, 20, 0);

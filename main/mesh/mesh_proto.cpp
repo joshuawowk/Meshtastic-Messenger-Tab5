@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — Meshtastic protocol layer implementation.
+ * Meshtastic Messenger — Meshtastic protocol layer implementation.
  *
  * Pure nanopb encode/decode. No BLE, no LVGL, no FreeRTOS includes — keep it
  * that way so this file can be compiled and tested off-device.

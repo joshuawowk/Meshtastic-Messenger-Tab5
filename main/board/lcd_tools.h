@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — display bring-up.
+ * Meshtastic Messenger — display bring-up.
  *
  * Initializes LVGL on the Tab5 panel in landscape 1280x720 using PPA HARDWARE
  * rotation in the display init (PRD §4). Runtime LVGL rotation corrupts the

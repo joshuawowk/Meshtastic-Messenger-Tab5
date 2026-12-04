@@ -1,7 +1,7 @@
 /*
- * Tab5-Meshtastic v2 — Milestone 1: BLE transport + sync engine.
- * -------------------------------------------------------------
- * Boot path: NVS + AppState → board bring-up → power the C6 (wlan_power) →
+ * Meshtastic Messenger — boot.
+ * --------------------------
+ * Boot path (BLE radio): NVS + AppState → board bring-up → power the C6 (wlan_power) →
  * display + LVGL shell → esp_hosted (P4<->C6 SDIO) → NimBLE host → BLE
  * transport (scan/bond/sync to the fixed test radio).
  *
@@ -13,6 +13,7 @@
  * power rails is validated on a REAL cold battery boot — serial resets the P4.
  */
 
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
@@ -25,28 +26,36 @@
 #include "lcd_tools.h"
 #include "ui_shell.h"
 #include "keyboard.h"
+#include "launcher.h"
 #include "app_state.h"
 #include "settings.h"
 #include "ble_transport.h"
 #include "local_transport.h"
 
-static const char* TAG = "tab5-mesh-v2";
+static const char* TAG = "mt-messenger";
 
 static m5::tab5::m5tab5_component s_board;
 
 extern "C" void app_main(void)
 {
-    ESP_LOGI(TAG, "Tab5-Meshtastic v2 — M1 BLE transport + sync engine");
+    ESP_LOGI(TAG, "Meshtastic Messenger %s", esp_app_get_description()->version);
 
     app_state_init();
 
-    /* NVS: settings + the NimBLE bond store. */
+    /* NVS: settings + the NimBLE bond store. Under a launcher (Sentinel or
+     * bmorcelli/Launcher) the NVS partition is the launcher's and every app shares
+     * it, so it is erased only when the app was flashed on its own. Without NVS the
+     * app still runs; settings and bonds are just not kept. */
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ret = nvs_flash_init();
+        if (launcher_kind() == LAUNCHER_NONE) {
+            ESP_ERROR_CHECK(nvs_flash_erase());
+            ret = nvs_flash_init();
+        } else {
+            ESP_LOGE(TAG, "NVS: %s; not erasing the launcher's shared NVS", esp_err_to_name(ret));
+        }
     }
-    ESP_ERROR_CHECK(ret);
+    if (ret != ESP_OK) ESP_LOGE(TAG, "NVS unavailable (%s): settings will not be saved", esp_err_to_name(ret));
 
     settings_init();   /* load saved device(s) before the transport starts */
 

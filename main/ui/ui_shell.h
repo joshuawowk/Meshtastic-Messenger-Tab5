@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — app shell (UI layer).
+ * Meshtastic Messenger — app shell (UI layer).
  *
  * Threading model (PRD §5): ALL LVGL object work happens on the LVGL task.
  * Later milestones' backend (BLE/protocol) will never touch LVGL directly — it

@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — physical keyboard driver glue. See keyboard.h.
+ * Meshtastic Messenger — physical keyboard driver glue. See keyboard.h.
  *
  * The M5Tab5Keyboard driver's poll task calls key_cb() off the LVGL task, so
  * key_cb() only translates the HID event and queues the key (keypad_feed): it never

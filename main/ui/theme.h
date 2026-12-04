@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — UI design tokens.
+ * Meshtastic Messenger — UI design tokens.
  *
  * The dark design system carried forward from the established Tab5-Meshtastic
  * design (PRD §8). 1280x720 landscape. Keep all palette/type/metric constants

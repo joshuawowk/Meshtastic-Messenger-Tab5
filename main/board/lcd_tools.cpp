@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — display bring-up.
+ * Meshtastic Messenger — display bring-up.
  *
  * Landscape 1280x720 via PPA hardware rotation (LV_DISPLAY_ROTATION_90 +
  * use_ppa). This is the proven path carried forward from ../_archive/Tab5-Meshtastic;

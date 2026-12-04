@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — Meshtastic protocol layer (pure, PRD §5/§10).
+ * Meshtastic Messenger — Meshtastic protocol layer (pure, PRD §5/§10).
  *
  * Operates only on byte buffers: no BLE, no LVGL, no FreeRTOS. The transport
  * hands it raw FromRadio bytes and gets back a decoded, tagged mesh_event_t;

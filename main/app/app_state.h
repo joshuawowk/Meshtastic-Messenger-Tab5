@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — AppState (single source of truth, PRD §5).
+ * Meshtastic Messenger — AppState (single source of truth, PRD §5).
  *
  * All UI-visible mutable state lives here behind one mutex. The BLE/transport
  * layer (NimBLE host task + poll timer) PUBLISHES into it; the UI layer (LVGL
