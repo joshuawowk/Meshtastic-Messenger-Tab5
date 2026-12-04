@@ -22,6 +22,12 @@ extern "C" {
 
 #define SETTINGS_MAX_SAVED 8
 
+/* Which radio link the app uses. Changing it takes effect at the next boot. */
+#define TRANSPORT_BLE   0   /* a separate Meshtastic radio over BLE (default) */
+#define TRANSPORT_LOCAL 1   /* this Tab5's own LoRa module (local_transport) */
+int  settings_get_transport(void);
+void settings_set_transport(int transport);
+
 void settings_init(void);
 
 /* Active (auto-connect) device. Returns false if none is set. */

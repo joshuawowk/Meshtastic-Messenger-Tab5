@@ -28,6 +28,7 @@
 #include "app_state.h"
 #include "settings.h"
 #include "ble_transport.h"
+#include "local_transport.h"
 
 static const char* TAG = "tab5-mesh-v2";
 
@@ -63,6 +64,13 @@ extern "C" void app_main(void)
     /* Physical Tab5 keyboard (optional accessory) — feeds the chat composer and
      * PIN entry. Best-effort: absence is logged, not fatal. */
     kbd_start();
+
+    /* Local radio: the Tab5's own LoRa module runs a Meshtastic node in-process. No C6 / BLE is needed, so skip them. */
+    if (settings_get_transport() == TRANSPORT_LOCAL) {
+        ESP_LOGI(TAG, "transport: local LoRa module");
+        local_transport_start();
+        return;
+    }
 
     /* P4<->C6 transport, then the NimBLE host, then our BLE transport. */
     ESP_LOGI(TAG, "esp_hosted_init()");
