@@ -110,6 +110,28 @@ that's serial/TCP only). Handshake: connect → bond (PIN) → MTU exchange →
 discover chars → subscribe FromNum → write `want_config_id` → drain FromRadio
 until `config_complete_id` → steady-state poll.
 
+## Local LoRa radio
+
+Besides talking to a separate Meshtastic radio over BLE, the app can run a Meshtastic node on the Tab5's own LoRa module.
+The node (`components/mt_node`) and the module driver (`components/mt_radio`, built on the vendored RadioLib in
+`third_party/RadioLib`, MIT) run in-process on their own task, and the same chat, node list and detail screens show its traffic.
+
+- **Hardware:** one LoRa module on the Tab5 Stamp pads: either an E22-900M22S (SX1262, 1.8 V TCXO) or a Core2021-HF (LR2021,
+  crystal). The app detects which one is fitted when it starts. Pins: SCK G5, MOSI G18, MISO G19, NSS G33, interrupt G46
+  (SX1262 DIO1 / LR2021 DIO11), BUSY G6, no reset line, SPI2. G5/G18/G19 are shared with the M5-Bus, so the pins are only
+  touched in local mode, and are released again if no module answers.
+- **Region:** North America only (US, 902-928 MHz). The primary channel is LongFast with the default key; the frequency slot,
+  bandwidth, spreading factor and sync word 0x2B come from the same radio plan code as the Meshtastic firmware (v2.7.26).
+  TX power is limited to 22 dBm (what the chips can do).
+- **Switching:** open the RADIO tab, and in the "Connection" row choose "BLE radio" or "This Tab5's LoRa module" (touch, or on
+  the keyboard press 1 / 2 or Tab to select and Enter to apply). The choice is saved and the app restarts to apply it. If no
+  module is found the Radio tab says "No LoRa module found on the Stamp pads"; switch back to BLE the same way.
+- **Identity:** the node number comes from the chip's MAC address (as in the firmware), names default to "Meshtastic xxxx",
+  and an X25519 key pair for direct-message encryption is generated on first start and kept in NVS (namespace `mtlocal`).
+  Direct messages use the shared-key (PKI) encryption when the peer's key is known.
+- **Not in local mode:** channels other than LongFast, admin/config from a phone, position and telemetry broadcasts, MQTT,
+  next-hop routing. The node database is rebuilt from the air after each start.
+
 ## License
 
 This project is licensed under the [GNU General Public License v3.0](LICENSE).

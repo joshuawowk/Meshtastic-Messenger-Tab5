@@ -21,6 +21,10 @@ CONFIG_SPIRAM=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
+# --- FreeRTOS tick: 1 ms. RadioLib's ESP-IDF HAL (the local LoRa radio, components/mt_radio) refuses to build
+# below 1000 Hz, and vTaskDelay(pdMS_TO_TICKS(n)) is then exact to the millisecond everywhere. ---
+CONFIG_FREERTOS_HZ=1000
+
 # --- Console on the P4 native USB-Serial/JTAG ---
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 

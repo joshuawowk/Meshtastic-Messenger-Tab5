@@ -23,6 +23,7 @@ saved_device_t s_saved[SETTINGS_MAX_SAVED];
 uint32_t       s_saved_n    = 0;
 saved_device_t s_active;
 bool           s_active_ok  = false;
+int            s_transport  = 0;
 
 bool addr_eq(const uint8_t a[6], const uint8_t b[6]) { return memcmp(a, b, 6) == 0; }
 
@@ -58,6 +59,9 @@ void settings_init(void)
         if (nvs_get_blob(s_h, "active", &s_active, &len) == ESP_OK)
             s_active_ok = true;
     }
+    uint8_t tr = 0;
+    if (nvs_get_u8(s_h, "transport", &tr) == ESP_OK && tr <= 1) s_transport = tr;
+
     ESP_LOGI(TAG, "loaded: %lu saved, active=%s",
              (unsigned long)s_saved_n, s_active_ok ? s_active.name : "(none)");
 }
@@ -113,4 +117,16 @@ void settings_forget(const uint8_t addr[6])
     }
     if (s_active_ok && addr_eq(s_active.addr, addr)) s_active_ok = false;
     persist();
+}
+
+int settings_get_transport(void) { return s_transport; }
+
+void settings_set_transport(int transport)
+{
+    if (transport < 0 || transport > 1 || transport == s_transport) return;
+    s_transport = transport;
+    if (!s_h) return;
+    nvs_set_u8(s_h, "transport", (uint8_t)transport);
+    esp_err_t err = nvs_commit(s_h);
+    if (err != ESP_OK) ESP_LOGW(TAG, "nvs_commit: %s", esp_err_to_name(err));
 }

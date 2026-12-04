@@ -12,11 +12,13 @@
 #include "app_state.h"
 #include "settings.h"
 #include "ble_transport.h"
+#include "local_transport.h"
 
 #include "lvgl.h"
 #include "lvgl_port.h"
 
 #include <esp_log.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -94,6 +96,10 @@ struct ShellState {
     lv_obj_t* v_pin      = nullptr;   /* PIN keypad                  */
     lv_obj_t* mgr_list   = nullptr;
     lv_obj_t* mgr_status = nullptr;
+    lv_obj_t* mgr_foot   = nullptr;   /* "Scan for devices" footer (BLE mode only) */
+    lv_obj_t* tr_btn[2]  = {};        /* connection chooser: 0 BLE radio, 1 this Tab5's LoRa module */
+    int       tr_sel     = -1;        /* keyboard selection (-1 none); Enter applies it */
+    char      local_shown[64] = {};   /* local-radio status text currently drawn */
     lv_obj_t* disco_list = nullptr;
     lv_obj_t* pin_disp   = nullptr;
     lv_obj_t* pin_dev    = nullptr;   /* name of the device being paired */
@@ -806,7 +812,10 @@ void do_send(void)
 {
     const char* t = lv_textarea_get_text(S.chat_input);
     if (!t || !t[0]) return;
-    ble_transport_send_text(t);          /* transmits + local-echoes into the log */
+    if (settings_get_transport() == TRANSPORT_LOCAL)
+        local_transport_send_text(t);    /* this Tab5's LoRa module (queues + local-echoes) */
+    else
+        ble_transport_send_text(t);      /* transmits + local-echoes into the log */
     lv_textarea_set_text(S.chat_input, "");
 }
 
@@ -959,10 +968,56 @@ void scan_btn_cb(lv_event_t*)
     radio_show(1);
 }
 
+/* ---- connection chooser: BLE radio or this Tab5's LoRa module (takes effect after a restart) ---- */
+
+void style_transport(void)
+{
+    int cur = settings_get_transport();
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t* b = S.tr_btn[i];
+        if (!b) continue;
+        bool on = (i == cur);
+        bg(b, on ? C_GREEN : C_SURF);
+        set_color(lv_obj_get_child(b, 0), on ? C_INK : C_HI);
+        lv_obj_set_style_border_width(b, S.tr_sel == i ? 2 : 0, 0);
+        lv_obj_set_style_border_color(b, lv_color_hex(C_HI), 0);
+    }
+}
+
+void restart_cb(lv_timer_t*) { esp_restart(); }
+
+void apply_transport(int t)
+{
+    S.tr_sel = -1;
+    if (t == settings_get_transport()) { style_transport(); return; }
+    settings_set_transport(t);
+    style_transport();
+    if (S.mgr_status) set_text(S.mgr_status, "switching radio, restarting...");
+    lv_timer_t* tm = lv_timer_create(restart_cb, 800, nullptr);
+    lv_timer_set_repeat_count(tm, 1);
+}
+
+void transport_cb(lv_event_t* e) { apply_transport((int)(intptr_t)lv_event_get_user_data(e)); }
+
 void rebuild_manager(void)
 {
     if (!S.mgr_list) return;
     lv_obj_clean(S.mgr_list);
+    style_transport();
+    bool local = settings_get_transport() == TRANSPORT_LOCAL;
+    if (S.mgr_foot) (local ? lv_obj_add_flag : lv_obj_clear_flag)(S.mgr_foot, LV_OBJ_FLAG_HIDDEN);
+    if (local) {
+        char st[64];
+        local_transport_status_text(st, sizeof(st));
+        snprintf(S.local_shown, sizeof(S.local_shown), "%s", st);
+        lv_obj_t* w = label(S.mgr_list, "", FONT_BODY, local_transport_state() == LOCAL_READY ? C_HI : C_AMBER);
+        char txt[200];
+        snprintf(txt, sizeof(txt), "This Tab5's LoRa module\n%s\nUS 902-928 MHz, LongFast", st);
+        set_text(w, txt);
+        lv_obj_set_style_text_align(w, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_center(w);
+        return;
+    }
     g_mgr_n = settings_get_saved(g_mgr, SETTINGS_MAX_SAVED);
 
     saved_device_t active;
@@ -1117,6 +1172,15 @@ lv_obj_t* make_radio_panel(lv_obj_t* parent)
     hairline_side(mh, LV_BORDER_SIDE_BOTTOM);
     label(mh, "Radios", FONT_ROW, C_HI);
     S.mgr_status = label(mh, "", FONT_META, C_DIM);
+    lv_obj_t* tr = box(mgr, lv_pct(100), 56);
+    flex_row(tr);
+    lv_obj_set_style_pad_hor(tr, 20, 0);
+    lv_obj_set_style_pad_column(tr, 12, 0);
+    hairline_side(tr, LV_BORDER_SIDE_BOTTOM);
+    label(tr, "Connection", FONT_META, C_DIM);
+    S.tr_btn[0] = make_btn(tr, "1  BLE radio", transport_cb, (void*)(intptr_t)TRANSPORT_BLE, C_SURF, C_HI, 190, 40);
+    S.tr_btn[1] = make_btn(tr, "2  This Tab5's LoRa module", transport_cb, (void*)(intptr_t)TRANSPORT_LOCAL, C_SURF, C_HI, 320, 40);
+    label(tr, "keyboard: 1 / 2 or Tab, then Enter", FONT_META, C_DIM);
     lv_obj_t* mlist = box(mgr, lv_pct(100), 0);
     lv_obj_set_flex_grow(mlist, 1);
     flex_col(mlist);
@@ -1125,6 +1189,7 @@ lv_obj_t* make_radio_panel(lv_obj_t* parent)
     lv_obj_set_scroll_dir(mlist, LV_DIR_VER);
     S.mgr_list = mlist;
     lv_obj_t* mfoot = box(mgr, lv_pct(100), 72);
+    S.mgr_foot = mfoot;
     flex_row(mfoot);
     lv_obj_set_flex_align(mfoot, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     make_btn(mfoot, "Scan for devices", scan_btn_cb, nullptr, C_GREEN, C_INK, 260, 48);
@@ -1209,6 +1274,13 @@ void radio_refresh(void)
         radio_show(2);
     } else if (S.radio_view == 2 && s.state != CONN_ENTER_PIN) {
         radio_show(0);
+    }
+
+    /* local radio: redraw the manager card when its status text changes */
+    if (S.radio_view == 0 && settings_get_transport() == TRANSPORT_LOCAL) {
+        char st[64];
+        local_transport_status_text(st, sizeof(st));
+        if (strcmp(st, S.local_shown) != 0) rebuild_manager();
     }
 
     /* manager status line */
@@ -1363,7 +1435,7 @@ void ui_start(void)
  * We classify on the NUL-trimmed length, not `len`, and as a token rather than
  * byte-by-byte — otherwise the letters of a key name would be typed verbatim.
  * Unknown named keys are dropped. */
-enum kbd_action { KBD_NONE, KBD_TEXT, KBD_BACKSPACE, KBD_SUBMIT };
+enum kbd_action { KBD_NONE, KBD_TEXT, KBD_BACKSPACE, KBD_SUBMIT, KBD_TOGGLE };
 
 static kbd_action kbd_classify(const char* str, unsigned char len, char* text_out)
 {
@@ -1388,6 +1460,7 @@ static kbd_action kbd_classify(const char* str, unsigned char len, char* text_ou
         return KBD_BACKSPACE;
     if (!strcmp(name, "enter") || !strcmp(name, "return") || !strcmp(name, "ent"))
         return KBD_SUBMIT;
+    if (!strcmp(name, "tab") || !strcmp(name, "left") || !strcmp(name, "right")) return KBD_TOGGLE;
     if (!strcmp(name, "space")) { text_out[0] = ' '; text_out[1] = 0; return KBD_TEXT; }
     return KBD_NONE;   /* tab, arrows, fn keys, etc. — ignored */
 }
@@ -1414,6 +1487,16 @@ void ui_kbd_feed(const char* str, unsigned char len, unsigned char modifier)
             S.pin_buf[plen] = text[0];
             S.pin_buf[plen + 1] = 0;
             update_pin_disp();
+        }
+    } else if (S.active == 2 && S.radio_view == 0) {     /* connection chooser: 1 / 2 / Tab pick, Enter applies */
+        if (act == KBD_TOGGLE) {
+            S.tr_sel = 1 - (S.tr_sel >= 0 ? S.tr_sel : settings_get_transport());
+            style_transport();
+        } else if (act == KBD_TEXT && (text[0] == '1' || text[0] == '2')) {
+            S.tr_sel = text[0] - '1';
+            style_transport();
+        } else if (act == KBD_SUBMIT && S.tr_sel >= 0) {
+            apply_transport(S.tr_sel);
         }
     } else if (S.active == 1 && S.chat_input) {         /* chat composer */
         /* Park the cursor in the composer so hardware typing works without first

@@ -7,7 +7,9 @@ idf_component_register(
         "app/app_state.cpp"
         "app/settings.cpp"
         "mesh/mesh_proto.cpp"
+        "mesh/mesh_sink.cpp"
         "ble/ble_transport.cpp"
+        "local/local_transport.cpp"
     INCLUDE_DIRS
         "."
         "board"
@@ -15,6 +17,7 @@ idf_component_register(
         "app"
         "mesh"
         "ble"
+        "local"
     # esp_driver_sdmmc: esp_hosted.h transitively includes driver/sdmmc_host.h
     # but esp_hosted doesn't propagate it, so we pull it in here.
     REQUIRES
@@ -27,4 +30,10 @@ idf_component_register(
         m5_tab5_component
         m5_tab5_keyboard_component
         meshtastic_protos
+        mt_node
+        mt_radio
+        mt_core
+        esp_driver_gpio
+        esp_hw_support
+        esp_system
 )
