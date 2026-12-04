@@ -44,7 +44,9 @@ jobs:
         with:
           esp_idf_version: v5.4.4
           target: esp32p4
-          command: idf.py build
+          # The component manager's "new versions available" check solves against the live registry, where newer
+          # esp_hosted releases carry rules this manager cannot parse; the build itself uses the lock.
+          command: export IDF_COMPONENT_CHECK_NEW_VERSION=0 && idf.py build
       - uses: actions/upload-artifact@v4
         with:
           name: meshtastic-messenger
