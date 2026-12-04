@@ -16,8 +16,11 @@ contract, and a table of hardware facts that cost real time to learn and must **
 ## Build / flash
 
 - **Target `esp32p4`**, SPIRAM on, custom `partitions.csv` (6M factory app). ESP-IDF **v5.4.4** (CI and releases).
-- **Pinned deps** (`main/idf_component.yml`, `dependencies.lock`): `espressif/esp_hosted: 1.4.0` +
-  `espressif/esp_wifi_remote: 0.8.5`. esp_hosted 1.4.0 bundles the **BT-capable C6 slave firmware**.
+- **Pinned deps** (`main/idf_component.yml`, `dependencies.lock`): `espressif/esp_hosted: 2.12.13` +
+  `espressif/esp_wifi_remote: 1.6.5`. The host must match the C6's esp-hosted **slave, 2.12.x** on current Tab5s
+  (2.12.16 under Sentinel; never reflash the C6). Host 1.4.0 (PRD's pin) brought SDIO up but the C6 never answered
+  HCI reset (2026-12-04). 2.12 needs `SDIO_OPTIMIZATION_RX_STREAMING_MODE`, `MEMPOOL_PREFER_SPIRAM`,
+  `CACHE_L2_CACHE_LINE_64B` and `SPIRAM_MALLOC_ALWAYSINTERNAL=4096` (sdkconfig.defaults says why).
 - **NimBLE as host, controller REMOTE on the C6** (`sdkconfig.defaults`). `CONFIG_FREERTOS_HZ=1000` (RadioLib's ESP-IDF
   HAL refuses less).
 - Set `IDF_COMPONENT_CHECK_NEW_VERSION=0`: the component manager's new-version check solves against the live registry,

@@ -6,7 +6,8 @@
  * transport (scan/bond/sync to the fixed test radio).
  *
  * Ordering is load-bearing (PRD §4): board.begin() + wlan_power(true) must
- * precede esp_hosted_init(), which must precede nimble_port_init(). The shell
+ * precede esp_hosted_connect_to_slave() and the C6's BT controller, which must
+ * precede nimble_port_init(). The shell
  * is built before the radio comes up so the user always sees chrome immediately.
  *
  * Cold-boot discipline (PRD §9.5): any change to this boot path / peripherals /
@@ -82,9 +83,23 @@ extern "C" void app_main(void)
         return;
     }
 
-    /* P4<->C6 transport, then the NimBLE host, then our BLE transport. */
-    ESP_LOGI(TAG, "esp_hosted_init()");
-    ESP_ERROR_CHECK(esp_hosted_init());
+    /* P4<->C6 transport (esp-hosted 2.12: the link to the C6 slave, which resets it first), the C6's BLE
+     * controller, then the NimBLE host, then our BLE transport. A failure is logged and leaves the app on its
+     * no-radio screens instead of aborting. */
+    ESP_LOGI(TAG, "esp_hosted_connect_to_slave()");
+    if (esp_hosted_connect_to_slave() != ESP_OK) {
+        ESP_LOGE(TAG, "esp-hosted: no link to the C6; Bluetooth is unavailable");
+        return;
+    }
+    esp_hosted_coprocessor_fwver_t fw = {};
+    if (esp_hosted_get_coprocessor_fwversion(&fw) == ESP_OK) {
+        ESP_LOGI(TAG, "C6 co-processor firmware %lu.%lu.%lu", (unsigned long)fw.major1, (unsigned long)fw.minor1,
+                 (unsigned long)fw.patch1);
+    } else {
+        ESP_LOGW(TAG, "could not read the C6 firmware version");
+    }
+    if (esp_hosted_bt_controller_init() != ESP_OK) ESP_LOGW(TAG, "esp_hosted_bt_controller_init failed");
+    if (esp_hosted_bt_controller_enable() != ESP_OK) ESP_LOGW(TAG, "esp_hosted_bt_controller_enable failed");
 
     ret = nimble_port_init();
     if (ret != ESP_OK) { ESP_LOGE(TAG, "nimble_port_init: %s", esp_err_to_name(ret)); return; }

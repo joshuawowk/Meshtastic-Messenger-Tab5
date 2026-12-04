@@ -72,9 +72,8 @@ done
 
 ## Build / flash
 
-Requires **ESP-IDF v5.4.x**. The first build downloads `esp_hosted` (which
-bundles the BT-capable C6 slave firmware), `esp_wifi_remote`, and LVGL via the
-component manager.
+Requires **ESP-IDF v5.4.x**. The first build downloads `esp_hosted` 2.12 (matching the C6's esp-hosted 2.12
+firmware on current Tab5s), `esp_wifi_remote`, and LVGL via the component manager.
 
 ```bash
 idf.py set-target esp32p4

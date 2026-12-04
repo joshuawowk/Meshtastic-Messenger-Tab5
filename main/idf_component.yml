@@ -1,16 +1,18 @@
-## Component manager manifest for the Tab5-Meshtastic v2 host (ESP32-P4) app.
+## Component manager manifest for Meshtastic Messenger (ESP32-P4 host).
 ##
-## The esp_hosted + esp_wifi_remote versions are PINNED to the known-good stack
-## from M5Tab5-UserDemo/platforms/tab5 (which drives the same C6 over SDIO).
-## esp_hosted 1.4.0 bundles the ESP32-C6 *slave* firmware (incl. Bluetooth HCI
-## over the hosted transport) — that is what gives the radio-less P4 a BLE
-## controller. They are pinned at M0 so the BLE transport in M1 is additive; M0
-## firmware does not yet initialize them.
+## esp_hosted must match the ESP32-C6's esp-hosted slave: 2.12.x on current Tab5s (2.12.16 under Sentinel).
+## Host 1.4.0 brought the SDIO link up but its HCI reset was never answered (BLE never synced, 2026-12-04).
+## 2.12.13 + esp_wifi_remote 1.6.5 are the pins the other Sentinel apps use. The LVGL stack is pinned to the
+## versions in dependencies.lock, which this app was proven with.
 dependencies:
   idf:
     version: '>=5.3'
-  espressif/esp_hosted: '1.4.0'
-  espressif/esp_wifi_remote: '0.8.5'
+  espressif/esp_hosted: '2.12.13'
+  espressif/esp_wifi_remote: '1.6.5'
+  lvgl/lvgl: '9.5.0'
+  espressif/esp_lvgl_port: '2.8.0~1'
+  espressif/esp_lcd_touch: '1.2.1'
+  espressif/i2c_bus: '1.5.2'
   # Tab5 board support — SYS I2C + PI4IOE5V6408 expander control (powers the C6
   # via wlan_power before esp_hosted) plus the LCD/touch the UI renders on.
   m5_tab5_component:
