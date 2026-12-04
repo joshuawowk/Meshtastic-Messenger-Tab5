@@ -61,8 +61,9 @@ extern "C" void app_main(void)
     ESP_ERROR_CHECK(app_lcd_lvgl_init(s_board));
     ui_start();
 
-    /* Physical Tab5 keyboard (optional accessory) — feeds the chat composer and
-     * PIN entry. Best-effort: absence is logged, not fatal. */
+    /* Physical Tab5 keyboard (optional accessory) — an LVGL keypad input device
+     * and a focus group over the whole UI (board/keypad.cpp, ui_kbd_attach()).
+     * Best-effort: absence is logged, not fatal. */
     kbd_start();
 
     /* Local radio: the Tab5's own LoRa module runs a Meshtastic node in-process. No C6 / BLE is needed, so skip them. */

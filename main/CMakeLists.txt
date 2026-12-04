@@ -3,6 +3,7 @@ idf_component_register(
         "main.cpp"
         "board/lcd_tools.cpp"
         "board/keyboard.cpp"
+        "board/keypad.cpp"
         "ui/ui_shell.cpp"
         "app/app_state.cpp"
         "app/settings.cpp"
