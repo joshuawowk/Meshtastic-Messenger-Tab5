@@ -9,6 +9,10 @@
  */
 #pragma once
 
+#include <stdint.h>
+
+#include "lvgl.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -17,12 +21,20 @@ extern "C" {
  * succeeds. Locks LVGL internally. */
 void ui_start(void);
 
-/* Feed decoded characters from the physical keyboard into the focused input
- * surface (chat composer or PIN entry, per the active tab). Bytes are raw ASCII:
- * '\b' = backspace, '\n'/'\r' = submit; printable bytes are inserted. `modifier`
- * follows the Tab5 keyboard convention (0 = none, 1 = Ctrl, 4 = Alt, 5 = both).
- * Safe to call from another task — takes the LVGL lock internally. */
-void ui_kbd_feed(const char* str, unsigned char len, unsigned char modifier);
+/* Tab5 Keyboard support. Both functions run on the LVGL task (or with the LVGL
+ * lock held); the keyboard driver's task never calls them.
+ *
+ * ui_kbd_attach(): create the focus group the keypad input device is bound to,
+ * fill it with the controls of the current view, and return it. Call once, with
+ * the LVGL lock held, only when a keyboard is present — without one no group
+ * exists and the UI behaves exactly as for touch alone.
+ *
+ * ui_kbd_filter(): called by the keypad input device for each key before LVGL
+ * sees it (arrows become focus moves, Esc goes back, PIN digits and the Radio
+ * view's 1 / 2 keys are handled here). Returns the key to deliver, or 0 to
+ * swallow it. */
+lv_group_t* ui_kbd_attach(void);
+uint32_t ui_kbd_filter(uint32_t key);
 
 #ifdef __cplusplus
 }

@@ -13,6 +13,7 @@
 #include "settings.h"
 #include "ble_transport.h"
 #include "local_transport.h"
+#include "keypad.h"
 
 #include "lvgl.h"
 #include "lvgl_port.h"
@@ -56,12 +57,14 @@ struct ShellState {
     lv_obj_t* count_lbl = nullptr;
     lv_obj_t* diag_lbl = nullptr;   /* bottom diagnostics strip */
     lv_obj_t* diag_box = nullptr;   /* its container (toggled)   */
+    lv_obj_t* sbar     = nullptr;   /* the status bar (a keyboard focus stop) */
     bool      diag_on  = false;     /* hidden by default (release look) */
 
     /* nodes tab */
     lv_obj_t* nodes_list     = nullptr;
     lv_obj_t* nodes_count    = nullptr;
-    lv_obj_t* sort_chip[3]   = {};
+    lv_obj_t* sort_chip[3]   = {};   /* the chips' labels */
+    lv_obj_t* sort_box[3]    = {};   /* the chips themselves */
     NodeSort  sort           = SORT_HEARD;
     uint32_t  last_gen       = 0xffffffff;
     NodeSort  last_sort      = SORT_HEARD;
@@ -71,6 +74,7 @@ struct ShellState {
     lv_obj_t* detail      = nullptr;
     bool      detail_open = false;
     uint32_t  detail_num  = 0;
+    lv_obj_t* d_back  = nullptr;
     lv_obj_t* d_badge = nullptr;
     lv_obj_t* d_name  = nullptr;
     lv_obj_t* d_id    = nullptr;
@@ -87,6 +91,7 @@ struct ShellState {
     /* chat tab */
     lv_obj_t* chat_list  = nullptr;   /* scrolling bubble area   */
     lv_obj_t* chat_input = nullptr;   /* composer textarea       */
+    lv_obj_t* chat_send  = nullptr;   /* send button             */
     lv_obj_t* chat_kb    = nullptr;   /* on-screen keyboard      */
     uint32_t  msg_seen   = 0;         /* bubbles already rendered */
 
@@ -98,7 +103,12 @@ struct ShellState {
     lv_obj_t* mgr_status = nullptr;
     lv_obj_t* mgr_foot   = nullptr;   /* "Scan for devices" footer (BLE mode only) */
     lv_obj_t* tr_btn[2]  = {};        /* connection chooser: 0 BLE radio, 1 this Tab5's LoRa module */
-    int       tr_sel     = -1;        /* keyboard selection (-1 none); Enter applies it */
+    lv_obj_t* scan_btn   = nullptr;   /* "Scan for devices"          */
+    lv_obj_t* disco_back = nullptr;
+    lv_obj_t* disco_rescan = nullptr;
+    lv_obj_t* pin_key[11] = {};       /* PIN pad: digits 0-9, [10] = backspace */
+    lv_obj_t* pin_cancel  = nullptr;
+    lv_obj_t* pin_connect = nullptr;
     char      local_shown[64] = {};   /* local-radio status text currently drawn */
     lv_obj_t* disco_list = nullptr;
     lv_obj_t* pin_disp   = nullptr;
@@ -118,6 +128,7 @@ node_rec_t g_nodes[APP_MAX_NODES];
  * Parallel to the rows currently in nodes_list, in display order. */
 struct NodeRow {
     uint32_t  num;
+    lv_obj_t* row;
     lv_obj_t* snr_lbl;
     lv_obj_t* bars[4];
     lv_obj_t* age_lbl;
@@ -131,6 +142,197 @@ saved_device_t g_mgr[SETTINGS_MAX_SAVED];
 uint32_t       g_mgr_n = 0;
 scan_result_t  g_disco[APP_MAX_SCAN];
 uint32_t       g_disco_n = 0;
+
+/* Buttons / rows of the rebuilt lists, kept for the keyboard focus group.
+ * g_mgr_btn[i] = {Connect (null while it is the active radio), Forget}. */
+lv_obj_t* g_mgr_btn[SETTINGS_MAX_SAVED][2];
+lv_obj_t* g_disco_row[APP_MAX_SCAN];
+
+/* ---- Tab5 Keyboard: one focus group over the current view's controls ----
+ *
+ * The group exists only when a keyboard is attached (ui_kbd_attach). kb_sync()
+ * empties it and refills it, in reading order, from whatever view is showing;
+ * it runs whenever the view changes and after every list rebuild. A rebuild is
+ * bracketed by KbRebuild: the group is emptied BEFORE the old rows are deleted
+ * (so LVGL never moves the focus about while they go), and refilled after,
+ * with the focus put back on the same item: a node row by node number, a
+ * saved or discovered radio's buttons by address, anything else by object. If
+ * that item is gone the focus goes to the item now at the same position in its
+ * list, never to the top of the list.
+ *
+ * The focus ring (LV_STATE_FOCUS_KEY) is set by hand: lv_group_focus_obj() only
+ * adds it when the input device that is active at the time is the keypad, and a
+ * focus restored from the refresh timer has none. It stays hidden until a key
+ * is pressed, and a touch hides it again. */
+
+enum FocusKind { FK_STATIC, FK_NODE, FK_MGR, FK_DISCO };
+
+struct FocusItem {
+    lv_obj_t* obj;
+    FocusKind kind;
+    uint64_t  key;     /* FK_STATIC: the object; FK_NODE: node num; FK_MGR / FK_DISCO: address << 8 | role */
+};
+
+struct FocusId {
+    bool      valid;
+    FocusKind kind;
+    uint64_t  key;
+    int       idx;     /* position among the items of its kind */
+};
+
+constexpr int KB_MAX_ITEMS = APP_MAX_NODES + APP_MAX_SCAN + 2 * SETTINGS_MAX_SAVED + 48;
+FocusItem   g_fi[KB_MAX_ITEMS];
+int         g_fi_n = 0;
+lv_group_t* g_grp  = nullptr;     /* null until a keyboard is attached */
+lv_style_t  g_focus_style;
+bool        g_ring = false;       /* focus ring visible */
+bool        g_hold = false;       /* kb_sync() waits (a view change is half done) */
+FocusId     g_keep = {};          /* focus remembered across a rebuild */
+
+uint64_t addr_key(const uint8_t a[6], int role)
+{
+    uint64_t k = 0;
+    for (int i = 0; i < 6; i++) k = (k << 8) | a[i];
+    return (k << 8) | (uint64_t)role;
+}
+
+void kb_add(lv_obj_t* o, FocusKind kind, uint64_t key)
+{
+    if (!o || !g_grp || g_fi_n >= KB_MAX_ITEMS) return;
+    lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);   /* a plain object does not scroll itself into view */
+    lv_obj_remove_style(o, &g_focus_style, LV_STATE_FOCUS_KEY);   /* once only, however often it is regrouped */
+    lv_obj_add_style(o, &g_focus_style, LV_STATE_FOCUS_KEY);
+    lv_group_add_obj(g_grp, o);
+    g_fi[g_fi_n++] = {o, kind, key};
+}
+
+void kb_add_static(lv_obj_t* o) { kb_add(o, FK_STATIC, (uint64_t)(uintptr_t)o); }
+
+FocusId kb_capture(void)
+{
+    FocusId id = {};
+    lv_obj_t* f = g_grp ? lv_group_get_focused(g_grp) : nullptr;
+    if (!f) return id;
+    for (int i = 0; i < g_fi_n; i++) {
+        if (g_fi[i].obj != f) continue;
+        id.valid = true;
+        id.kind  = g_fi[i].kind;
+        id.key   = g_fi[i].key;
+        for (int j = 0; j < i; j++) if (g_fi[j].kind == id.kind) id.idx++;
+        break;
+    }
+    return id;
+}
+
+/* The object for `id`: the same item, or (nearest) the one now at its position. */
+lv_obj_t* kb_find(const FocusId& id, bool nearest)
+{
+    if (!id.valid) return nullptr;
+    int count = 0;
+    for (int i = 0; i < g_fi_n; i++) {
+        if (g_fi[i].kind != id.kind) continue;
+        if (g_fi[i].key == id.key) return g_fi[i].obj;
+        count++;
+    }
+    if (!nearest || id.kind == FK_STATIC || count == 0) return nullptr;
+    int want = id.idx < count ? id.idx : count - 1, n = 0;
+    for (int i = 0; i < g_fi_n; i++)
+        if (g_fi[i].kind == id.kind && n++ == want) return g_fi[i].obj;
+    return nullptr;
+}
+
+/* Put the focus on `o`. `scroll` lets it scroll the object into view (when the
+ * user moved there); a restore after a refresh must not move the list. */
+void kb_focus(lv_obj_t* o, bool scroll)
+{
+    if (!o || !g_grp) return;
+    bool had = lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    if (!scroll && had) lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    lv_group_focus_obj(o);
+    if (!scroll && had) lv_obj_add_flag(o, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
+    if (g_ring) lv_obj_add_state(o, LV_STATE_FOCUS_KEY);
+    else        lv_obj_remove_state(o, LV_STATE_FOCUS_KEY);
+}
+
+/* Empty the group, remembering what had the focus (once, until kb_sync). */
+void kb_suspend(void)
+{
+    if (!g_grp) return;
+    if (!g_keep.valid) g_keep = kb_capture();
+    lv_group_remove_all_objs(g_grp);
+    g_fi_n = 0;
+}
+
+/* Refill the group for the view that is showing. `fresh`: land on the view's
+ * first useful control instead of restoring the old focus. `want_node`: land on
+ * that node's row (coming back from its detail view) if it is still listed. */
+void kb_sync(bool fresh, uint32_t want_node = 0)
+{
+    if (!g_grp || g_hold) return;
+    kb_suspend();
+    FocusId prev = g_keep;
+    g_keep.valid = false;
+    lv_obj_t* land = nullptr;
+
+    for (int i = 0; i < NUM_TABS; i++) kb_add_static(S.nav[i]);
+
+    if (S.active == 0 && !S.detail_open) {                 /* nodes */
+        for (int i = 0; i < 3; i++) kb_add_static(S.sort_box[i]);
+        for (uint32_t i = 0; i < g_row_n; i++) kb_add(g_rows[i].row, FK_NODE, g_rows[i].num);
+        land = g_row_n ? g_rows[0].row : S.sort_box[0];
+    } else if (S.active == 0) {                            /* node detail */
+        kb_add_static(S.d_back);
+        land = S.d_back;
+    } else if (S.active == 1) {                            /* chat */
+        kb_add_static(S.chat_list);
+        kb_add_static(S.chat_input);
+        kb_add_static(S.chat_send);
+        land = S.chat_input;
+    } else if (S.radio_view == 0) {                        /* radio: manager */
+        kb_add_static(S.tr_btn[0]);
+        kb_add_static(S.tr_btn[1]);
+        if (settings_get_transport() != TRANSPORT_LOCAL) {
+            for (uint32_t i = 0; i < g_mgr_n && i < SETTINGS_MAX_SAVED; i++) {
+                kb_add(g_mgr_btn[i][0], FK_MGR, addr_key(g_mgr[i].addr, 1));
+                kb_add(g_mgr_btn[i][1], FK_MGR, addr_key(g_mgr[i].addr, 2));
+            }
+            kb_add_static(S.scan_btn);
+        }
+        land = S.tr_btn[settings_get_transport() == TRANSPORT_LOCAL ? 1 : 0];   /* the one in use */
+    } else if (S.radio_view == 1) {                        /* radio: discovery */
+        kb_add_static(S.disco_back);
+        kb_add_static(S.disco_rescan);
+        for (uint32_t i = 0; i < g_disco_n && i < APP_MAX_SCAN; i++)
+            kb_add(g_disco_row[i], FK_DISCO, addr_key(g_disco[i].addr, 0));
+        land = g_disco_n ? g_disco_row[0] : S.disco_back;
+    } else {                                               /* radio: PIN entry */
+        kb_add_static(S.pin_disp);
+        static const int kPinOrder[11] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 10};   /* the pad's reading order */
+        for (int v : kPinOrder) kb_add_static(S.pin_key[v]);
+        kb_add_static(S.pin_cancel);
+        kb_add_static(S.pin_connect);
+        land = S.pin_disp;
+    }
+    kb_add_static(S.sbar);
+
+    lv_obj_t* target = nullptr;
+    bool scroll = false;
+    if (want_node) {
+        FocusId n = {true, FK_NODE, want_node, 0};
+        target = kb_find(n, false);
+        scroll = true;
+    }
+    if (!target && !fresh) target = kb_find(prev, true);
+    if (!target) { target = land; scroll = true; }
+    kb_focus(target, scroll);
+}
+
+/* Around a list rebuild: empty the group before the old rows are deleted,
+ * refill it (focus kept) when the new ones exist. */
+struct KbRebuild {
+    KbRebuild() { kb_suspend(); }
+    ~KbRebuild() { kb_sync(false); }
+};
 
 /* ---- small style helpers ---- */
 
@@ -214,6 +416,7 @@ void set_color(lv_obj_t* l, uint32_t c)
 void set_tab(int i)
 {
     if (i < 0 || i >= NUM_TABS) return;
+    g_hold = true;    /* one keyboard focus sync, at the end, not one per step */
     close_detail();   /* leaving to another tab dismisses the node detail */
     if (S.chat_kb) lv_obj_add_flag(S.chat_kb, LV_OBJ_FLAG_HIDDEN);   /* hide OSK */
     S.active = i;
@@ -229,17 +432,29 @@ void set_tab(int i)
         }
     }
     if (i == 2 && S.v_manager) radio_show(0);   /* land on the device manager */
+    g_hold = false;
+    kb_sync(true);
 }
 
 void nav_cb(lv_event_t* e) { set_tab((int)(intptr_t)lv_event_get_user_data(e)); }
 
 /* Long-press the status bar to reveal/hide the on-screen diagnostics strip
  * (FR-5.1: hidden in "release", summonable on-device since serial resets the P4). */
-void diag_toggle_cb(lv_event_t*)
+void diag_toggle(void)
 {
     if (!S.diag_box) return;
     S.diag_on = !S.diag_on;
     (S.diag_on ? lv_obj_clear_flag : lv_obj_add_flag)(S.diag_box, LV_OBJ_FLAG_HIDDEN);
+}
+
+void diag_toggle_cb(lv_event_t*) { diag_toggle(); }
+
+/* The keyboard's way to the same toggle: Enter on the focused status bar (a tap
+ * on it does nothing, as before; only a long press toggles by touch). */
+void sbar_click_cb(lv_event_t*)
+{
+    lv_indev_t* in = lv_indev_active();
+    if (in && lv_indev_get_type(in) == LV_INDEV_TYPE_KEYPAD) diag_toggle();
 }
 
 /* ---- node rows ---- */
@@ -365,6 +580,7 @@ void add_node_row(lv_obj_t* parent, const node_rec_t* n, int64_t now_us, NodeRow
     lv_obj_set_style_text_align(al, LV_TEXT_ALIGN_RIGHT, 0);
 
     out->num     = n->num;
+    out->row     = row;
     out->snr_lbl = sl;
     out->age_lbl = al;
     out->bucket  = bars;
@@ -403,6 +619,7 @@ void refresh_node_rows(int64_t now_us)
 void rebuild_nodes(int64_t now_us)
 {
     if (!S.nodes_list) return;
+    KbRebuild kb;   /* keyboard focus stays on the same node across the rebuild */
     uint32_t n = app_state_copy_nodes(g_nodes, APP_MAX_NODES);
     qsort(g_nodes, n, sizeof(node_rec_t), cmp_nodes);
 
@@ -469,6 +686,10 @@ void refresh_cb(lv_timer_t*)
                  (unsigned long)d->decfail, (unsigned long)d->notifies,
                  (unsigned long)d->polls, (unsigned long)d->read_tmos,
                  d->cccd_ok ? 'Y' : 'n', wc, (unsigned long)d->wc_retries, d->last_err);
+        const char* tok = keypad_last_unmapped();   /* a keyboard event with no key: its HID usage and modifier */
+        size_t used = strlen(line);
+        if (tok[0] && used < sizeof(line))
+            snprintf(line + used, sizeof(line) - used, "  kbd? %s", tok);
         set_text(S.diag_lbl, line);
     }
 #endif
@@ -537,12 +758,14 @@ lv_obj_t* make_nodes_panel(lv_obj_t* parent)
         lv_obj_add_flag(chip, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(chip, sort_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
         S.sort_chip[i] = label(chip, kSortText[i], FONT_META, i == 0 ? C_GREEN : C_DIM);
+        S.sort_box[i]  = chip;
     }
 
     lv_obj_t* list = box(panel, lv_pct(100), 0);
     lv_obj_set_flex_grow(list, 1);
     flex_col(list);
     lv_obj_set_style_pad_hor(list, 8, 0);
+    lv_obj_set_style_pad_top(list, 4, 0);      /* room for the keyboard focus ring on the first row */
     lv_obj_set_style_pad_bottom(list, 12, 0);
     lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
@@ -608,6 +831,7 @@ lv_obj_t* make_detail_panel(lv_obj_t* parent)
     radius(back, M_RAD_M);
     lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(back, back_cb, LV_EVENT_CLICKED, nullptr);
+    S.d_back = back;
     lv_obj_center(label(back, LV_SYMBOL_LEFT, FONT_BODY, C_HI));
 
     lv_obj_t* badge = box(hdr, 44, 44);
@@ -733,12 +957,15 @@ void open_detail(uint32_t num)
     S.detail_open = true;
     populate_detail();
     if (S.detail) lv_obj_clear_flag(S.detail, LV_OBJ_FLAG_HIDDEN);
+    kb_sync(true);   /* keyboard: the detail view's controls, focus on Back */
 }
 
 void close_detail(void)
 {
+    bool was_open = S.detail_open;
     S.detail_open = false;
     if (S.detail) lv_obj_add_flag(S.detail, LV_OBJ_FLAG_HIDDEN);
+    if (was_open) kb_sync(true, S.detail_num);   /* keyboard: back on the node it opened from */
 }
 
 /* ---- chat tab (PRD §6.4) ---- */
@@ -822,10 +1049,15 @@ void do_send(void)
 void ta_event_cb(lv_event_t* e)
 {
     lv_event_code_t code = lv_event_get_code(e);
-    /* Show the OSK only on a deliberate tap — NOT on every focus. The physical
-     * keyboard focuses the composer programmatically (so its cursor parks here);
-     * gating on CLICKED keeps that from re-summoning the OSK. */
-    if (code == LV_EVENT_CLICKED) {
+    /* Show the OSK only on a deliberate tap — NOT on every focus, and not on
+     * Enter from the physical keyboard (which LVGL also reports as CLICKED). The
+     * physical keyboard focuses the composer through the focus group; only a
+     * pointer click summons the OSK. */
+    if (code == LV_EVENT_READY) {                 /* Enter in the one-line composer */
+        do_send();
+    } else if (code == LV_EVENT_CLICKED) {
+        lv_indev_t* in = lv_indev_active();
+        if (in && lv_indev_get_type(in) == LV_INDEV_TYPE_KEYPAD) return;
         lv_keyboard_set_textarea(S.chat_kb, S.chat_input);
         lv_obj_clear_flag(S.chat_kb, LV_OBJ_FLAG_HIDDEN);
     } else if (code == LV_EVENT_DEFOCUSED) {
@@ -890,6 +1122,7 @@ lv_obj_t* make_chat_panel(lv_obj_t* parent)
     lv_obj_set_style_text_color(ta, lv_color_hex(C_DIM), LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_style_anim_duration(ta, 0, LV_PART_CURSOR);   /* no blink (FR-4.4) */
     lv_obj_add_event_cb(ta, ta_event_cb, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(ta, ta_event_cb, LV_EVENT_READY, nullptr);
     lv_obj_add_event_cb(ta, ta_event_cb, LV_EVENT_DEFOCUSED, nullptr);
     S.chat_input = ta;
 
@@ -898,6 +1131,7 @@ lv_obj_t* make_chat_panel(lv_obj_t* parent)
     radius(send, M_RAD_M);
     lv_obj_add_flag(send, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(send, send_btn_cb, LV_EVENT_CLICKED, nullptr);
+    S.chat_send = send;
     lv_obj_center(label(send, LV_SYMBOL_OK, FONT_ROW, C_INK));
 
     /* on-screen keyboard — overlays from the bottom; shown only on focus */
@@ -944,6 +1178,7 @@ void radio_show(int view)
     if (S.v_pin)     (view == 2 ? lv_obj_clear_flag : lv_obj_add_flag)(S.v_pin, LV_OBJ_FLAG_HIDDEN);
     if (view == 0) rebuild_manager();
     else if (view == 1) rebuild_discovery();
+    kb_sync(true);   /* keyboard: this view's controls, focus on its first useful one */
 }
 
 /* ---- manager ---- */
@@ -979,8 +1214,6 @@ void style_transport(void)
         bool on = (i == cur);
         bg(b, on ? C_GREEN : C_SURF);
         set_color(lv_obj_get_child(b, 0), on ? C_INK : C_HI);
-        lv_obj_set_style_border_width(b, S.tr_sel == i ? 2 : 0, 0);
-        lv_obj_set_style_border_color(b, lv_color_hex(C_HI), 0);
     }
 }
 
@@ -988,7 +1221,6 @@ void restart_cb(lv_timer_t*) { esp_restart(); }
 
 void apply_transport(int t)
 {
-    S.tr_sel = -1;
     if (t == settings_get_transport()) { style_transport(); return; }
     settings_set_transport(t);
     style_transport();
@@ -1002,7 +1234,9 @@ void transport_cb(lv_event_t* e) { apply_transport((int)(intptr_t)lv_event_get_u
 void rebuild_manager(void)
 {
     if (!S.mgr_list) return;
+    KbRebuild kb;   /* keyboard focus survives the rebuild */
     lv_obj_clean(S.mgr_list);
+    memset(g_mgr_btn, 0, sizeof(g_mgr_btn));
     style_transport();
     bool local = settings_get_transport() == TRANSPORT_LOCAL;
     if (S.mgr_foot) (local ? lv_obj_add_flag : lv_obj_clear_flag)(S.mgr_foot, LV_OBJ_FLAG_HIDDEN);
@@ -1051,8 +1285,8 @@ void rebuild_manager(void)
         if (is_active)
             make_btn(row, "Active", nullptr, nullptr, C_SURF, C_GREEN, 90, 40);
         else
-            make_btn(row, "Connect", mgr_connect_cb, (void*)(intptr_t)i, C_GREEN, C_INK, 96, 40);
-        make_btn(row, "Forget", mgr_forget_cb, (void*)(intptr_t)i, C_SURF, C_RED, 84, 40);
+            g_mgr_btn[i][0] = make_btn(row, "Connect", mgr_connect_cb, (void*)(intptr_t)i, C_GREEN, C_INK, 96, 40);
+        g_mgr_btn[i][1] = make_btn(row, "Forget", mgr_forget_cb, (void*)(intptr_t)i, C_SURF, C_RED, 84, 40);
     }
 }
 
@@ -1080,7 +1314,9 @@ void disco_back_cb(lv_event_t*) { radio_show(0); }
 void rebuild_discovery(void)
 {
     if (!S.disco_list) return;
+    KbRebuild kb;   /* keyboard focus survives the rebuild */
     lv_obj_clean(S.disco_list);
+    memset(g_disco_row, 0, sizeof(g_disco_row));
     g_disco_n = app_state_copy_scan(g_disco, APP_MAX_SCAN);
 
     if (g_disco_n == 0) {
@@ -1097,6 +1333,7 @@ void rebuild_discovery(void)
         hairline_side(row, LV_BORDER_SIDE_BOTTOM);
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(row, disco_row_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+        g_disco_row[i] = row;
 
         lv_obj_t* col = box(row, 0, 46);
         lv_obj_set_flex_grow(col, 1);
@@ -1185,6 +1422,7 @@ lv_obj_t* make_radio_panel(lv_obj_t* parent)
     lv_obj_set_flex_grow(mlist, 1);
     flex_col(mlist);
     lv_obj_set_style_pad_hor(mlist, 8, 0);
+    lv_obj_set_style_pad_top(mlist, 4, 0);      /* room for the keyboard focus ring */
     lv_obj_add_flag(mlist, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(mlist, LV_DIR_VER);
     S.mgr_list = mlist;
@@ -1192,7 +1430,7 @@ lv_obj_t* make_radio_panel(lv_obj_t* parent)
     S.mgr_foot = mfoot;
     flex_row(mfoot);
     lv_obj_set_flex_align(mfoot, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    make_btn(mfoot, "Scan for devices", scan_btn_cb, nullptr, C_GREEN, C_INK, 260, 48);
+    S.scan_btn = make_btn(mfoot, "Scan for devices", scan_btn_cb, nullptr, C_GREEN, C_INK, 260, 48);
 
     /* --- discovery view --- */
     lv_obj_t* dv = box(panel, lv_pct(100), lv_pct(100));
@@ -1204,14 +1442,15 @@ lv_obj_t* make_radio_panel(lv_obj_t* parent)
     lv_obj_set_style_pad_hor(dh, 16, 0);
     lv_obj_set_style_pad_column(dh, 10, 0);
     hairline_side(dh, LV_BORDER_SIDE_BOTTOM);
-    make_btn(dh, LV_SYMBOL_LEFT, disco_back_cb, nullptr, C_SURF, C_HI, 44, 40);
+    S.disco_back = make_btn(dh, LV_SYMBOL_LEFT, disco_back_cb, nullptr, C_SURF, C_HI, 44, 40);
     label(dh, "Discover", FONT_ROW, C_HI);
     lv_obj_t* dsp = box(dh, 0, 1); lv_obj_set_flex_grow(dsp, 1);
-    make_btn(dh, "Rescan", rescan_cb, nullptr, C_SURF, C_HI, 96, 40);
+    S.disco_rescan = make_btn(dh, "Rescan", rescan_cb, nullptr, C_SURF, C_HI, 96, 40);
     lv_obj_t* dlist = box(dv, lv_pct(100), 0);
     lv_obj_set_flex_grow(dlist, 1);
     flex_col(dlist);
     lv_obj_set_style_pad_hor(dlist, 8, 0);
+    lv_obj_set_style_pad_top(dlist, 4, 0);      /* room for the keyboard focus ring */
     lv_obj_add_flag(dlist, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(dlist, LV_DIR_VER);
     S.disco_list = dlist;
@@ -1225,7 +1464,9 @@ lv_obj_t* make_radio_panel(lv_obj_t* parent)
     S.v_pin = pv;
     S.pin_dev = label(pv, "Enter PIN", FONT_ROW, C_HI);
     label(pv, "Code shown on your radio (or 123456 if unset)", FONT_META, C_DIM);
-    S.pin_disp = label(pv, "______", FONT_TITLE, C_GREEN);
+    S.pin_disp = label(pv, "______", FONT_TITLE, C_GREEN);   /* also the keyboard's PIN field: Enter submits */
+    lv_obj_set_style_outline_pad(S.pin_disp, 10, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_radius(S.pin_disp, M_RAD_M, 0);
     static const char* kDigit[10] = {"0","1","2","3","4","5","6","7","8","9"};
     /* standard 3-column keypad; bottom row: blank, 0, backspace */
     const int grid[4][3] = {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}, {-1, 0, 10}};
@@ -1242,15 +1483,15 @@ lv_obj_t* make_radio_panel(lv_obj_t* parent)
             int v = grid[r][c];
             if (v == -1) { box(row, 92, 52); continue; }   /* blank cell */
             const char* lbl = (v == 10) ? LV_SYMBOL_BACKSPACE : kDigit[v];
-            make_btn(row, lbl, key_cb, (void*)(intptr_t)v, C_SURF, C_HI, 92, 52);
+            S.pin_key[v] = make_btn(row, lbl, key_cb, (void*)(intptr_t)v, C_SURF, C_HI, 92, 52);
         }
     }
     lv_obj_t* pf = box(pv, 304, 52);
     flex_row(pf);
     lv_obj_set_flex_align(pf, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(pf, 10, 0);
-    make_btn(pf, "Cancel", pin_cancel_cb, nullptr, C_SURF, C_HI, 140, 48);
-    make_btn(pf, "Connect", pin_connect_cb, nullptr, C_GREEN, C_INK, 140, 48);
+    S.pin_cancel  = make_btn(pf, "Cancel", pin_cancel_cb, nullptr, C_SURF, C_HI, 140, 48);
+    S.pin_connect = make_btn(pf, "Connect", pin_connect_cb, nullptr, C_GREEN, C_INK, 140, 48);
 
     radio_show(0);
     return panel;
@@ -1348,6 +1589,8 @@ void build_shell(void)
     hairline_side(sb, LV_BORDER_SIDE_BOTTOM);
     lv_obj_add_flag(sb, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(sb, diag_toggle_cb, LV_EVENT_LONG_PRESSED, nullptr);
+    lv_obj_add_event_cb(sb, sbar_click_cb, LV_EVENT_CLICKED, nullptr);
+    S.sbar = sb;
 
     lv_obj_t* mb = box(sb, 36, 36);
     bg(mb, C_SURF);
@@ -1425,87 +1668,147 @@ void ui_start(void)
     lvgl_port_unlock();
 }
 
-/* Physical-keyboard text routing. Called off the keyboard task; we take the
- * LVGL lock and drive the same paths the touch UI uses (do_send / the PIN
- * buffer), so input from either source behaves identically.
- *
- * STRING mode delivers one whole token per event: an ordinary key as a single
- * character (NUL-padded — `str_len` counts the padding, so an 'a' arrives as
- * len=2 "a\0"), or a *named* word for a special key ("backspace", "enter", ...).
- * We classify on the NUL-trimmed length, not `len`, and as a token rather than
- * byte-by-byte — otherwise the letters of a key name would be typed verbatim.
- * Unknown named keys are dropped. */
-enum kbd_action { KBD_NONE, KBD_TEXT, KBD_BACKSPACE, KBD_SUBMIT, KBD_TOGGLE };
+/* ---- Tab5 Keyboard: the group's start-up, and what each key does ---- */
 
-static kbd_action kbd_classify(const char* str, unsigned char len, char* text_out)
+namespace {
+
+/* A touch hides the focus ring until the next key. */
+void touch_cb(lv_event_t*)
 {
-    text_out[0] = 0;
-    size_t eff = strnlen(str, len);   /* real length, ignoring trailing NUL padding */
-    if (eff == 0) return KBD_NONE;
-    if (eff == 1) {
-        char c = str[0];
-        if (c == '\b' || c == 0x7f) return KBD_BACKSPACE;
-        if (c == '\n' || c == '\r') return KBD_SUBMIT;
-        if ((unsigned char)c >= 0x20) { text_out[0] = c; text_out[1] = 0; return KBD_TEXT; }
-        return KBD_NONE;
-    }
-    /* Named special key — match case-insensitively. */
-    char name[16];
-    size_t n = eff < sizeof(name) - 1 ? eff : sizeof(name) - 1;
-    for (size_t i = 0; i < n; i++) name[i] = (char)tolower((unsigned char)str[i]);
-    name[n] = 0;
-
-    if (!strcmp(name, "backspace") || !strcmp(name, "bksp") || !strcmp(name, "bs") ||
-        !strcmp(name, "delete") || !strcmp(name, "del"))
-        return KBD_BACKSPACE;
-    if (!strcmp(name, "enter") || !strcmp(name, "return") || !strcmp(name, "ent"))
-        return KBD_SUBMIT;
-    if (!strcmp(name, "tab") || !strcmp(name, "left") || !strcmp(name, "right")) return KBD_TOGGLE;
-    if (!strcmp(name, "space")) { text_out[0] = ' '; text_out[1] = 0; return KBD_TEXT; }
-    return KBD_NONE;   /* tab, arrows, fn keys, etc. — ignored */
+    g_ring = false;
+    lv_obj_t* f = g_grp ? lv_group_get_focused(g_grp) : nullptr;
+    if (f) lv_obj_remove_state(f, LV_STATE_FOCUS_KEY);
 }
 
-void ui_kbd_feed(const char* str, unsigned char len, unsigned char modifier)
+/* The first key after a touch (or at start-up) only brings the ring back, so
+ * the user sees where the focus is before a key acts on it. */
+bool kb_reveal(void)
 {
-    if (!str || len == 0) return;
-    /* Ctrl / Alt chords aren't text — ignore them (PIN and chat want plain keys). */
-    if (modifier == 1 || modifier == 4 || modifier == 5) return;
+    if (g_ring) return false;
+    g_ring = true;
+    lv_obj_t* f = lv_group_get_focused(g_grp);
+    if (f) lv_obj_add_state(f, LV_STATE_FOCUS_KEY);
+    return true;
+}
 
-    char text[2];
-    kbd_action act = kbd_classify(str, len, text);
-    if (act == KBD_NONE) return;
+/* Esc: close what is open, else step back, else park the focus on the nav. */
+void kb_escape(void)
+{
+    if (S.chat_kb && !lv_obj_has_flag(S.chat_kb, LV_OBJ_FLAG_HIDDEN)) {   /* the on-screen keyboard, opened by touch */
+        lv_obj_add_flag(S.chat_kb, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    if (S.detail_open) { close_detail(); return; }
+    if (S.active == 2 && S.radio_view == 2) { pin_cancel_cb(nullptr); return; }
+    if (S.active == 2 && S.radio_view == 1) { radio_show(0); return; }
+    lv_obj_t* nav = S.nav[S.active];                  /* top level */
+    if (nav && lv_group_get_focused(g_grp) != nav) kb_focus(nav, true);
+}
 
-    if (!lvgl_port_lock(100)) return;   /* drop input rather than block the kbd task */
+/* Enter on the PIN field submits the PIN (on any other control it presses it). */
+bool kb_pin_enter(lv_obj_t* focused)
+{
+    if (!(S.active == 2 && S.radio_view == 2 && focused == S.pin_disp)) return false;
+    pin_connect_cb(nullptr);
+    return true;
+}
 
-    if (S.active == 2 && S.radio_view == 2) {           /* PIN entry */
+/* A printable character or Backspace: typing, or a per-view shortcut. Returns
+ * the key for LVGL to deliver, or 0. */
+uint32_t kb_text(uint32_t key, lv_obj_t* focused)
+{
+    const bool printable = key >= 0x20 && key < 0x7f;
+    const bool edit = key == LV_KEY_DEL || key == LV_KEY_HOME || key == LV_KEY_END;
+    if (!printable && key != LV_KEY_BACKSPACE && !edit) return 0;
+
+    if (S.active == 2 && S.radio_view == 2) {         /* PIN entry: digits only, up to 6 */
         size_t plen = strlen(S.pin_buf);
-        if (act == KBD_BACKSPACE) {
+        if (key == LV_KEY_BACKSPACE || key == LV_KEY_DEL) {
             if (plen) { S.pin_buf[plen - 1] = 0; update_pin_disp(); }
-        } else if (act == KBD_SUBMIT) {
-            if (S.pin_buf[0]) ble_transport_submit_pin((uint32_t)atoi(S.pin_buf));
-        } else if (act == KBD_TEXT && text[0] >= '0' && text[0] <= '9' && plen < 6) {
-            S.pin_buf[plen] = text[0];
+        } else if (key >= '0' && key <= '9' && plen < 6) {
+            S.pin_buf[plen] = (char)key;
             S.pin_buf[plen + 1] = 0;
             update_pin_disp();
         }
-    } else if (S.active == 2 && S.radio_view == 0) {     /* connection chooser: 1 / 2 / Tab pick, Enter applies */
-        if (act == KBD_TOGGLE) {
-            S.tr_sel = 1 - (S.tr_sel >= 0 ? S.tr_sel : settings_get_transport());
-            style_transport();
-        } else if (act == KBD_TEXT && (text[0] == '1' || text[0] == '2')) {
-            S.tr_sel = text[0] - '1';
-            style_transport();
-        } else if (act == KBD_SUBMIT && S.tr_sel >= 0) {
-            apply_transport(S.tr_sel);
-        }
-    } else if (S.active == 1 && S.chat_input) {         /* chat composer */
-        /* Park the cursor in the composer so hardware typing works without first
-         * tapping it open. add_state (not a click) won't summon the OSK. */
-        lv_obj_add_state(S.chat_input, LV_STATE_FOCUSED);
-        if (act == KBD_BACKSPACE) lv_textarea_delete_char(S.chat_input);
-        else if (act == KBD_SUBMIT) do_send();
-        else if (act == KBD_TEXT) lv_textarea_add_text(S.chat_input, text);
+        return 0;
     }
+    if (S.active == 2 && S.radio_view == 0) {         /* connection chooser: 1 / 2 pick, Enter applies */
+        if (key == '1' || key == '2') kb_focus(S.tr_btn[key - '1'], true);
+        return 0;
+    }
+    if (S.active == 1 && S.chat_input) {              /* chat: typing goes to the composer from anywhere */
+        if (edit) return focused == S.chat_input ? key : 0;   /* Delete / Home / End only edit the composer */
+        if (focused != S.chat_input) kb_focus(S.chat_input, false);
+        return key;
+    }
+    return 0;
+}
 
-    lvgl_port_unlock();
+}  // namespace
+
+lv_group_t* ui_kbd_attach(void)
+{
+    if (g_grp) return g_grp;
+
+    /* Focus ring: a light outline in the palette's text-high colour, which shows
+     * on the dark surfaces and on the green buttons alike. */
+    lv_style_init(&g_focus_style);
+    lv_style_set_outline_width(&g_focus_style, 3);
+    lv_style_set_outline_pad(&g_focus_style, 2);
+    lv_style_set_outline_color(&g_focus_style, lv_color_hex(C_HI));
+    lv_style_set_outline_opa(&g_focus_style, LV_OPA_COVER);
+
+    g_grp = lv_group_create();
+    lv_group_set_wrap(g_grp, true);
+
+    for (lv_indev_t* d = lv_indev_get_next(nullptr); d; d = lv_indev_get_next(d))
+        if (lv_indev_get_type(d) == LV_INDEV_TYPE_POINTER)
+            lv_indev_add_event_cb(d, touch_cb, LV_EVENT_PRESSED, nullptr);
+
+    kb_sync(true);
+    ESP_LOGI(TAG, "keyboard focus group ready (%d controls)", g_fi_n);
+    return g_grp;
+}
+
+uint32_t ui_kbd_filter(uint32_t key)
+{
+    if (!g_grp) return key;
+
+    const bool nav = key == LV_KEY_NEXT || key == LV_KEY_PREV || key == LV_KEY_UP || key == LV_KEY_DOWN ||
+                     key == LV_KEY_LEFT || key == LV_KEY_RIGHT || key == LV_KEY_ESC || key == LV_KEY_ENTER ||
+                     key == KEYPAD_KEY_DIAG;
+    if (kb_reveal() && nav) return 0;
+    lv_obj_t* f = lv_group_get_focused(g_grp);
+
+    switch (key) {
+    case KEYPAD_KEY_DIAG:
+        diag_toggle();
+        return 0;
+    case LV_KEY_ESC:
+        kb_escape();
+        return 0;
+    case LV_KEY_UP:
+    case LV_KEY_DOWN:
+        if (f && f == S.chat_list) return key;       /* the message history: LVGL scrolls a focused list on Up / Down (and repeats it) */
+        return key == LV_KEY_UP ? LV_KEY_PREV : LV_KEY_NEXT;
+    case LV_KEY_LEFT:
+    case LV_KEY_RIGHT:
+        if (f && f == S.chat_input) return key;       /* the cursor */
+        return key == LV_KEY_LEFT ? LV_KEY_PREV : LV_KEY_NEXT;
+    case LV_KEY_NEXT:
+        /* "keyboard: 1 / 2 or Tab, then Enter": with LoRa in use Tab on its button
+         * goes to the BLE one, so Tab always reaches the other choice. */
+        if (S.active == 2 && S.radio_view == 0 && f && f == S.tr_btn[1] &&
+            settings_get_transport() == TRANSPORT_LOCAL) {
+            kb_focus(S.tr_btn[0], true);
+            return 0;
+        }
+        return key;
+    case LV_KEY_PREV:
+        return key;
+    case LV_KEY_ENTER:
+        return kb_pin_enter(f) ? 0 : key;
+    default:
+        return kb_text(key, f);
+    }
 }

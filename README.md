@@ -25,6 +25,8 @@ the hosted link.
   SNR / hops / last-heard / battery, GPS position, and device metrics.
 - **Chat** — send/receive broadcast text on the primary channel with an
   on-screen keyboard.
+- **Tab5 Keyboard** — the whole UI works from it: arrows / Tab (Shift+Tab back) move, Enter presses, Esc goes back,
+  Ctrl+D shows the diagnostics strip, and typing fills the chat composer and the PIN.
 - Self-healing connection (poll-driven sync with read-timeout recovery) and an
   on-screen diagnostics overlay for debugging.
 
