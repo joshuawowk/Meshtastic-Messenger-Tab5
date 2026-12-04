@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — persistent settings (PRD §6.1 FR-1.4/1.5).
+ * Meshtastic Messenger — persistent settings (PRD §6.1 FR-1.4/1.5).
  *
  * NVS-backed storage for the selected radio: the active device (auto-connect
  * target) plus the list of saved devices. The NimBLE bond store keeps the

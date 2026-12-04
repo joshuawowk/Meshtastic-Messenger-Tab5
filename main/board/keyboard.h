@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — physical keyboard input (M5Stack Tab5 Keyboard, A164).
+ * Meshtastic Messenger — physical keyboard input (M5Stack Tab5 Keyboard, A164).
  *
  * The 70-key STM32 keyboard module hangs off its own I2C bus (addr 0x6D,
  * SDA=0 / SCL=1) — independent of the board's system I2C. We run it in HID mode

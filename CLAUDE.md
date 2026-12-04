@@ -4,57 +4,52 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A green-field **Meshtastic BLE client for the M5Stack Tab5** (ESP32-P4 host +
-onboard ESP32-C6 BLE controller over esp-hosted/SDIO). As of this writing the
-directory contains **only `PRD.md`** — no code, no `CMakeLists.txt`, not yet a git
-repo. The scaffold gets built out following the milestones in the PRD.
+**Meshtastic Messenger** for the M5Stack Tab5 (ESP32-P4): a Meshtastic client of a separate radio over BLE (the
+onboard ESP32-C6 is the BLE controller, over esp-hosted/SDIO), or a Meshtastic node of its own on a LoRa module on the
+Tab5 Stamp pads (`components/mt_node`, `components/mt_radio`, `components/mt_core`; E22-900M22S or Core2021-HF,
+detected at start). GPL-3.0, public repo. It runs under the Sentinel launcher or bmorcelli's Launcher, or flashed on
+its own (`main/board/launcher.*` tells them apart).
 
-**`PRD.md` is the spec. Read it before doing anything.** It is not background — it
-carries the requirements, the layered architecture, the UI design system, the
-exact Meshtastic GATT contract, and (critically) a table of hardware facts that
-cost real time to learn and must **not be re-derived**. This file only summarizes
-the operational essentials; the PRD is authoritative.
-
-This is a rebuild of `../_archive/Tab5-Meshtastic` (v1), which works end-to-end but
-accreted bugs. v1 is kept as **reference, not a base to fork** — re-implement its
-*guarantees*, not its code (PRD §R5).
+**`PRD.md` is the original spec.** It carries the layered architecture, the UI design system, the Meshtastic GATT
+contract, and a table of hardware facts that cost real time to learn and must **not be re-derived**.
 
 ## Build / flash
 
-No build files exist yet. When scaffolding M0 (PRD §11), reuse v1's proven setup
-verbatim — it is the known-good stack and the whole point of v2 is not to
-re-discover it:
-
-- **Target `esp32p4`**, SPIRAM on, custom `partitions.csv` (6M factory app).
-- **Pinned deps** (`main/idf_component.yml`): `espressif/esp_hosted: 1.4.0` +
-  `espressif/esp_wifi_remote: 0.8.5`. esp_hosted 1.4.0 bundles the **BT-capable
-  C6 slave firmware** — that is what gives the radio-less P4 a BLE controller.
-  Also pull in `m5_tab5_component` for board/expander/power bring-up.
-- **NimBLE as host, controller REMOTE on the C6**: `CONFIG_BT_CONTROLLER_DISABLED=y`,
-  `CONFIG_BT_NIMBLE_ENABLED=y`, `CONFIG_ESP_HOSTED_ENABLE_BT_NIMBLE=y`, central +
-  observer roles only, security/SM (legacy + SC) enabled. The full block lives in
-  `../_archive/Tab5-Meshtastic/sdkconfig.defaults` — copy it; the SDIO pin config comes
-  from `../M5Tab5-UserDemo/platforms/tab5`.
+- **Target `esp32p4`**, SPIRAM on, custom `partitions.csv` (6M factory app). ESP-IDF **v5.4.4** (CI and releases).
+- **Pinned deps** (`main/idf_component.yml`, `dependencies.lock`): `espressif/esp_hosted: 1.4.0` +
+  `espressif/esp_wifi_remote: 0.8.5`. esp_hosted 1.4.0 bundles the **BT-capable C6 slave firmware**.
+- **NimBLE as host, controller REMOTE on the C6** (`sdkconfig.defaults`). `CONFIG_FREERTOS_HZ=1000` (RadioLib's ESP-IDF
+  HAL refuses less).
+- Set `IDF_COMPONENT_CHECK_NEW_VERSION=0`: the component manager's new-version check solves against the live registry,
+  whose newer esp_hosted rules this manager cannot parse.
 
 ```bash
 idf.py set-target esp32p4
-idf.py build
-idf.py -p /dev/ttyACM0 flash monitor   # plug the Tab5 battery in FIRST
+IDF_COMPONENT_CHECK_NEW_VERSION=0 idf.py build
+idf.py -p /dev/ttyACM<Tab5> flash monitor   # plug the Tab5 battery in FIRST
 ```
 
-ESP-IDF v5.4.4 is at `~/esp/esp-idf`, auto-sourced, so `idf.py` is on PATH.
+Host tests (`mt_core`, ASan + UBSan): `cmake -S tests/host -B build-host && cmake --build build-host && ctest --test-dir build-host`.
+
+**Releases:** push a `v*` tag (or run `.github/workflows/release.yml` by hand with the tag). It builds on ubuntu-latest,
+checks that the image version equals the tag, and publishes `MeshtasticMessenger.bin` (app, for launchers),
+`MeshtasticMessenger-merged.bin` (flash at 0x0) and `SHA256SUMS.txt`, with notes from `docs/releases/<tag>.md` on main.
+This repo is public: never point it at self-hosted runners.
+
+**Under a launcher** the NVS partition is the launcher's and every app shares it: never erase it (`main.cpp` erases
+only when flashed on its own). "Return to Sentinel / Launcher" blanks otadata and restarts.
 
 ### Commit before every build
 
-**Always `git commit` before running a build.** Because the only real test is an
-on-hardware cold boot (serial resets the P4, USB browns out, and a bad board /
-boot-path change can hard-hang the device), every build is a point where the
-last known-good state must be recoverable. Commit first, then build, so any
-regression is a `git diff` / `git revert` away rather than something to
-reconstruct from memory.
+**Always `git commit` before running a build.** The only real test is an on-hardware cold boot (serial resets the P4,
+USB browns out, and a bad board / boot-path change can hard-hang the device), so every build must be a `git revert`
+away.
 
-This directory is **not yet a git repo** — initialize one (`git init`) as part of
-the M0 scaffold so this discipline holds from the first build.
+### Tab5 Keyboard
+
+The keyboard runs in HID mode (`main/board/keyboard.cpp`, `keypad.cpp`): USB HID usages become LVGL keys, and an LVGL
+keypad input device with a focus group covers every screen (`kb_*` in `main/ui/ui_shell.cpp`). The driver's poll task
+only queues keys; all LVGL work runs on the LVGL task.
 
 ## Hardware facts that will burn time if ignored
 

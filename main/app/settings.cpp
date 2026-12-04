@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — persistent settings implementation.
+ * Meshtastic Messenger — persistent settings implementation.
  *
  * Keeps an in-memory cache loaded at init and writes through to NVS on change.
  * One NVS namespace; keys: "saved" (blob array) + "saved_n", "active" (blob) +

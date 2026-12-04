@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — AppState implementation.
+ * Meshtastic Messenger — AppState implementation.
  *
  * One mutex guards the whole struct. Publishers and the snapshot reader hold it
  * only for the duration of a struct copy, so neither task blocks the other for

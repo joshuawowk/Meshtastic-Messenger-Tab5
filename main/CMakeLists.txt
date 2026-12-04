@@ -4,6 +4,7 @@ idf_component_register(
         "board/lcd_tools.cpp"
         "board/keyboard.cpp"
         "board/keypad.cpp"
+        "board/launcher.cpp"
         "ui/ui_shell.cpp"
         "app/app_state.cpp"
         "app/settings.cpp"
@@ -37,4 +38,6 @@ idf_component_register(
         esp_driver_gpio
         esp_hw_support
         esp_system
+        esp_partition
+        app_update
 )

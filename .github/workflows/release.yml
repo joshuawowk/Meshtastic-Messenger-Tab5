@@ -1,0 +1,98 @@
+name: Release
+
+# Builds the app from a v* tag and publishes a GitHub release with the installable images.
+# A tag push starts it. For a tag pushed before this workflow existed, run it by hand
+# (workflow_dispatch) with that tag. A draft release already made for the tag is published
+# with these files and notes, rather than left beside a second release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, for example v0.1.0
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release (ESP-IDF v5.4.4, esp32p4)
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      ASSET: MeshtasticMessenger
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          submodules: true
+          fetch-depth: 0 # the app version comes from git describe
+      - name: The checkout is exactly the tag
+        run: test "$(git describe --tags --exact-match HEAD)" = "$TAG"
+      # Same as CI: the lock file stores the local component by absolute path.
+      - name: Point the lock file at this checkout
+        run: >-
+          sed -i "s#^      path: .*/components/m5_tab5_component\$#      path: /app/${{ github.repository }}/components/m5_tab5_component#"
+          dependencies.lock && grep -n "m5_tab5_component$" dependencies.lock
+      - name: Build and merge
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.4.4
+          target: esp32p4
+          # flash_args lists the bootloader, partition table and app at their offsets, so the merged image
+          # flashes at 0x0 on its own.
+          command: >-
+            export IDF_COMPONENT_CHECK_NEW_VERSION=0 && idf.py build &&
+            cd build && esptool.py --chip esp32p4 merge_bin -o merged.bin @flash_args
+      - name: Give the build output back to the runner user
+        if: always()
+        run: sudo chown -R $(id -u):$(id -g) .
+      - name: The image carries the tag as its version
+        run: |
+          v=$(python3 -c "import json; print(json.load(open('build/project_description.json'))['project_version'])")
+          echo "image version: $v"
+          test "$v" = "$TAG"
+      - name: Name the images, checksums and notes
+        run: |
+          proj=$(python3 -c "import json; print(json.load(open('build/project_description.json'))['project_name'])")
+          mkdir -p dist
+          cp "build/$proj.bin" "dist/$ASSET.bin"
+          cp build/merged.bin "dist/$ASSET-merged.bin"
+          (cd dist && sha256sum "$ASSET.bin" "$ASSET-merged.bin" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          ls -l dist
+          # Notes live on main in docs/releases/<tag>.md, so they can be written after tagging.
+          git fetch -q origin main
+          if git cat-file -e "origin/main:docs/releases/$TAG.md" 2>/dev/null; then
+            git show "origin/main:docs/releases/$TAG.md" > dist/release-notes.md
+          else
+            echo "Meshtastic Messenger $TAG. See README.md." > dist/release-notes.md
+          fi
+      # The release step below finds a release by its tag, which never matches a draft.
+      - name: Publish a draft made earlier for this tag
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = process.env.TAG;
+            const {owner, repo} = context.repo;
+            const all = await github.paginate(github.rest.repos.listReleases, {owner, repo, per_page: 100});
+            for (const r of all.filter(r => r.draft && r.tag_name === tag)) {
+              await github.rest.repos.updateRelease({owner, repo, release_id: r.id, draft: false});
+              core.info(`published draft ${r.id} for ${tag}`);
+            }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Meshtastic Messenger ${{ env.TAG }}
+          body_path: dist/release-notes.md
+          make_latest: true
+          overwrite_files: true
+          files: |
+            dist/${{ env.ASSET }}.bin
+            dist/${{ env.ASSET }}-merged.bin
+            dist/SHA256SUMS.txt

@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — BLE transport + sync engine (PRD §5 bottom layer).
+ * Meshtastic Messenger — BLE transport + sync engine (PRD §5 bottom layer).
  *
  * NimBLE central over the C6 (esp-hosted). Owns scan → bond → GATT discovery →
  * MTU → the poll/drain sync engine with read-timeout recovery and a self-

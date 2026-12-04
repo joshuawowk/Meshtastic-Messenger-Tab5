@@ -1,5 +1,5 @@
 /*
- * Tab5-Meshtastic v2 — BLE transport + sync engine.
+ * Meshtastic Messenger — BLE transport + sync engine.
  *
  * Re-implements the proven sync/recovery GUARANTEES from ../_archive/Tab5-Meshtastic
  * (not its coupling) against the clean layers:

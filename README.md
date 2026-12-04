@@ -1,14 +1,18 @@
-# Tab5-Meshtastic v2
+# Meshtastic Messenger
 
-A [Meshtastic](https://meshtastic.org) BLE client for the **M5Stack Tab5**
-(ESP32-P4 + ESP32-C6). Pair to a Meshtastic radio over Bluetooth LE, browse the
-mesh, read node detail + telemetry, and exchange broadcast text — an always-on
-Meshtastic control surface. See [`PRD.md`](PRD.md) for the full spec.
+[Meshtastic](https://meshtastic.org) for the **M5Stack Tab5** (ESP32-P4). Browse the mesh, read node detail and
+telemetry, and chat on the primary channel, either:
 
-The Tab5 is the touchscreen front-end; it has **no radio of its own**. Bluetooth
-comes from the onboard **ESP32-C6**, reached over **esp-hosted** (SDIO): NimBLE
-runs on the P4 as the host, with the controller on the C6 and HCI tunnelled over
-the hosted link.
+- as a **client of a Meshtastic radio** over Bluetooth LE (the Tab5's ESP32-C6 provides Bluetooth), or
+- as a **Meshtastic node of its own** on a LoRa module fitted to the Tab5 (E22-900M22S or Core2021-HF; see
+  [Local LoRa radio](#local-lora-radio)).
+
+It installs as an app under the Sentinel launcher or bmorcelli's Launcher, or flashes on
+its own. It is a free, separate add-on, licensed under the GPL-3.0. See [`PRD.md`](PRD.md) for the original spec.
+
+In BLE mode the Tab5 is the screen and keyboard; the radio is the separate Meshtastic device. Bluetooth comes from the
+onboard **ESP32-C6**, reached over **esp-hosted** (SDIO): NimBLE runs on the P4 as the host, with the controller on the C6
+and HCI tunnelled over the hosted link.
 
 ![Nodes view](docs/nodes-view.png)
 
@@ -27,8 +31,25 @@ the hosted link.
   on-screen keyboard.
 - **Tab5 Keyboard** — the whole UI works from it: arrows / Tab (Shift+Tab back) move, Enter presses, Esc goes back,
   Ctrl+D shows the diagnostics strip, and typing fills the chat composer and the PIN.
+- **Local LoRa node** — run Meshtastic on the Tab5's own LoRa module, no separate radio needed.
+- **Return to Sentinel / Launcher** — a button on the RADIO tab when a launcher started the app.
 - Self-healing connection (poll-driven sync with read-timeout recovery) and an
   on-screen diagnostics overlay for debugging.
+
+## Install
+
+Each [release](../../releases) has two images:
+
+- `MeshtasticMessenger.bin`: the app. Install it from the Sentinel launcher's app library (copy it to the SD card) or from
+  bmorcelli's Launcher. Under a launcher the app shares the launcher's settings storage and never erases it.
+- `MeshtasticMessenger-merged.bin`: the app with its own bootloader and partition table, for a Tab5 that runs nothing else.
+  Flash it at offset 0 (this replaces whatever the Tab5 runs):
+
+  ```bash
+  esptool.py --chip esp32p4 -p /dev/ttyACM<Tab5> write_flash 0x0 MeshtasticMessenger-merged.bin
+  ```
+
+`SHA256SUMS.txt` lists both checksums.
 
 ## Hardware setup
 
@@ -40,8 +61,8 @@ The Tab5 enumerates as a USB CDC device. **Attaching serial resets the P4**, so
 the on-screen diagnostics overlay (below) is the primary debugging surface, not
 `idf.py monitor`.
 
-Port assignment is **plug-order dependent**. Identify the Tab5 by its serial
-before flashing (Tab5 P4 = `30:ED:A0:E1:5F:EB`):
+Port assignment is **plug-order dependent**. Identify the Tab5 by its USB serial
+number before flashing:
 
 ```bash
 for d in /dev/ttyACM*; do
@@ -76,7 +97,9 @@ idf.py -p /dev/ttyACM<Tab5> erase-flash && idf.py -p /dev/ttyACM<Tab5> flash
 - **Later boots**: auto-connects to the saved radio (no interaction).
 - **RADIO tab** is the device manager: connect/switch between saved radios or
   **Forget** one (which drops its bond).
-- **Diagnostics overlay**: **long-press the status bar** to reveal/hide the
+- **Return to Sentinel / Launcher**: when a launcher started the app, the RADIO tab has a button for it; press it
+  twice within 3 seconds.
+- **Diagnostics overlay**: **long-press the status bar** (or Ctrl+D on the keyboard) to reveal/hide the
   bottom strip (`stage  mtu.. rd.. ni.. ... wc.. err..`). Hidden by default.
 
 ## Architecture
