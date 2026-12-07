@@ -196,7 +196,7 @@ void local_transport_send_text(const char* text)
     TextMsg m;
     snprintf(m.text, sizeof(m.text), "%s", text);
     if (xQueueSend(s_text_q, &m, 0) != pdTRUE) { ESP_LOGW(TAG, "text queue full; dropped"); return; }
-    app_state_add_message(mesh_sink_my_num(), m.text, true, esp_timer_get_time()); /* local echo, as the BLE transport does */
+    app_state_add_message(mesh_sink_my_num(), MESH_BROADCAST, m.text, true, esp_timer_get_time()); /* local echo, as the BLE transport does */
 }
 
 local_state_t local_transport_state(void) { return s_state; }

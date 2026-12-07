@@ -61,7 +61,7 @@ size_t mesh_encode_text(const char* text, uint8_t* buf, size_t cap)
     meshtastic_ToRadio t    = meshtastic_ToRadio_init_zero;
     t.which_payload_variant = meshtastic_ToRadio_packet_tag;
     meshtastic_MeshPacket* p = &t.packet;
-    p->to                     = 0xffffffff;   /* broadcast */
+    p->to                     = MESH_BROADCAST;
     p->which_payload_variant  = meshtastic_MeshPacket_decoded_tag;
     p->decoded.portnum        = meshtastic_PortNum_TEXT_MESSAGE_APP;
     size_t n = strlen(text);
@@ -130,6 +130,7 @@ bool mesh_decode_fromradio(const uint8_t* data, uint16_t len, mesh_event_t* ev)
         if (d->portnum == meshtastic_PortNum_TEXT_MESSAGE_APP) {
             ev->kind         = MESH_EV_TEXT;
             ev->u.text.from  = mp->from;
+            ev->u.text.to    = mp->to;
             size_t n = d->payload.size;
             if (n > sizeof(ev->u.text.text) - 1) n = sizeof(ev->u.text.text) - 1;
             memcpy(ev->u.text.text, d->payload.bytes, n);

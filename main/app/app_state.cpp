@@ -160,11 +160,12 @@ bool app_state_get_node(uint32_t num, node_rec_t* out)
     return found;
 }
 
-void app_state_add_message(uint32_t from, const char* text, bool is_self, int64_t now_us)
+void app_state_add_message(uint32_t from, uint32_t to, const char* text, bool is_self, int64_t now_us)
 {
     lock();
     msg_rec_t* m = &g.msgs[g.msg_total % APP_MAX_MSGS];
     m->from    = from;
+    m->to      = to;
     m->is_self = is_self;
     m->recv_us = now_us;
     copy_str(m->text, sizeof(m->text), text);
