@@ -62,12 +62,21 @@ jobs:
           v=$(python3 -c "import json; print(json.load(open('build/project_description.json'))['project_version'])")
           echo "image version: $v"
           test "$v" = "$TAG"
-      - name: Name the images, checksums and notes
+      - name: Name the images
         run: |
           proj=$(python3 -c "import json; print(json.load(open('build/project_description.json'))['project_name'])")
           mkdir -p dist
           cp "build/$proj.bin" "dist/$ASSET.bin"
           cp build/merged.bin "dist/$ASSET-merged.bin"
+      - name: Sign the app image (when the app signing key is set)
+        # Only the bare .bin can carry the signature trailer (a merged image cannot); the launcher
+        # checks it at install. Sign before the checksums.
+        uses: joshuawowk/sentinel-components/tools/sign-app@11ea5d6ebd3a60fb57c86ad4a28f66b561f6d659
+        with:
+          images: dist/${{ env.ASSET }}.bin
+          key: ${{ secrets.SENTINEL_APP_SIGNING_KEY_PEM }}
+      - name: Checksums and notes
+        run: |
           (cd dist && sha256sum "$ASSET.bin" "$ASSET-merged.bin" > SHA256SUMS.txt && cat SHA256SUMS.txt)
           ls -l dist
           # Notes live on main in docs/releases/<tag>.md, so they can be written after tagging.
