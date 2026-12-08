@@ -464,6 +464,9 @@ void sbar_click_cb(lv_event_t*)
 
 /* ---- node rows ---- */
 
+/* An unlit signal bar: GFX_C_EDGE, 4.2:1 on the page (C_HAIRLINE was 1.5:1, so one lit bar read as none). */
+constexpr uint32_t BAR_OFF = GFX_C_EDGE;
+
 /* Signal bucket → lit bar count + color (PRD §8). */
 void signal_bucket(float snr, int* bars, uint32_t* color)
 {
@@ -509,7 +512,7 @@ int cmp_nodes(const void* a, const void* b)
 
 void style_bars(lv_obj_t* const bars[4], int lit, uint32_t color)
 {
-    for (int b = 0; b < 4; b++) bg(bars[b], b < lit ? color : C_HAIRLINE);
+    for (int b = 0; b < 4; b++) bg(bars[b], b < lit ? color : BAR_OFF);
 }
 
 void row_click_cb(lv_event_t* e)
@@ -554,7 +557,7 @@ void add_node_row(lv_obj_t* parent, const node_rec_t* n, int64_t now_us, NodeRow
     const int hgt[4] = {6, 9, 12, 16};
     for (int b = 0; b < 4; b++) {
         lv_obj_t* bar = box(sig, 4, hgt[b]);
-        bg(bar, b < bars ? scol : C_HAIRLINE);
+        bg(bar, b < bars ? scol : BAR_OFF);
         radius(bar, 1);
         out->bars[b] = bar;
     }
@@ -1008,7 +1011,7 @@ void add_bubble(lv_obj_t* parent, const msg_rec_t* m)
             /* A direct message to us. The composer only sends to the channel, so say so on the message. */
             char head[96];
             snprintf(head, sizeof(head), "%s  DIRECT to you. Replies from here go to the whole channel", who);
-            label(col, head, FONT_META, C_AMBER);
+            label(col, head, GFX_F_SM, GFX_C_WARN);
         } else {
             label(col, who, FONT_META, C_MID);
         }
@@ -1183,6 +1186,39 @@ lv_obj_t* make_btn(lv_obj_t* parent, const char* text, lv_event_cb_t cb, void* u
     return b;
 }
 
+/* Buttons on the screens Sentinel added (Return to Sentinel, the Connection chooser), in the launcher's look: raised
+ * CARD_HI with TEXT, or a chip that is amber with dark text when it is the choice in use; no border, no shadow, a
+ * pressed state, 18 px or more of padding at each side of the text, 56 px (button) or 48 px (chip) high. The label is
+ * child 0, which leave_label() and style_transport() rely on. make_btn() above stays for the upstream screens. */
+enum SnBtn { SN_BTN_NORMAL, SN_BTN_CHIP, SN_BTN_CHIP_ON };
+
+void sn_btn_style(lv_obj_t* b, SnBtn kind)
+{
+    const bool on = kind == SN_BTN_CHIP_ON;
+    lv_obj_set_style_bg_color(b, lv_color_hex(on ? GFX_C_ACCENT : GFX_C_CARD_HI), 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(on ? GFX_C_ACCENT_PR : GFX_C_LINE), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    set_color(lv_obj_get_child(b, 0), on ? GFX_C_ACCENT_FG : GFX_C_TEXT);
+}
+
+/* w: LV_SIZE_CONTENT for a button that sizes to its text, or 0 with lv_obj_set_flex_grow() for a chip in a row. */
+lv_obj_t* sn_btn(lv_obj_t* parent, const char* text, lv_event_cb_t cb, void* ud, SnBtn kind, int w)
+{
+    const bool chip = kind != SN_BTN_NORMAL;
+    lv_obj_t* b = box(parent, w, chip ? GFX_CHIP_H : GFX_BTN_H);
+    radius(b, chip ? GFX_RADIUS_CHIP : GFX_RADIUS);
+    lv_obj_set_style_pad_hor(b, chip ? GFX_CHIP_PAD_X : GFX_BTN_PAD_X, 0);
+    flex_row(b);
+    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    if (cb) {
+        lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+    }
+    label(b, text, chip ? GFX_F_SM : GFX_F_MD, GFX_C_TEXT);
+    sn_btn_style(b, kind);
+    return b;
+}
+
 void radio_show(int view)
 {
     S.radio_view = view;
@@ -1224,9 +1260,7 @@ void style_transport(void)
     for (int i = 0; i < 2; i++) {
         lv_obj_t* b = S.tr_btn[i];
         if (!b) continue;
-        bool on = (i == cur);
-        bg(b, on ? C_GREEN : C_SURF);
-        set_color(lv_obj_get_child(b, 0), on ? C_INK : C_HI);
+        sn_btn_style(b, i == cur ? SN_BTN_CHIP_ON : SN_BTN_CHIP);
     }
 }
 
@@ -1295,7 +1329,7 @@ void rebuild_manager(void)
         char st[64];
         local_transport_status_text(st, sizeof(st));
         snprintf(S.local_shown, sizeof(S.local_shown), "%s", st);
-        lv_obj_t* w = label(S.mgr_list, "", FONT_BODY, local_transport_state() == LOCAL_READY ? C_HI : C_AMBER);
+        lv_obj_t* w = label(S.mgr_list, "", GFX_F_MD, local_transport_state() == LOCAL_READY ? GFX_C_TEXT : GFX_C_WARN);
         char txt[200];
         snprintf(txt, sizeof(txt), "This Tab5's LoRa module\n%s\nUS 902-928 MHz, LongFast", st);
         set_text(w, txt);
@@ -1453,7 +1487,8 @@ lv_obj_t* make_radio_panel(lv_obj_t* parent)
     lv_obj_t* mgr = box(panel, lv_pct(100), lv_pct(100));
     flex_col(mgr);
     S.v_manager = mgr;
-    lv_obj_t* mh = box(mgr, lv_pct(100), 54);
+    /* 72 px when the Return button is there (56 px button, 8 px above and below for its focus ring); 54 otherwise */
+    lv_obj_t* mh = box(mgr, lv_pct(100), launcher_name() ? 72 : 54);
     flex_row(mh);
     lv_obj_set_style_pad_hor(mh, 20, 0);
     lv_obj_set_style_pad_column(mh, 12, 0);
@@ -1463,18 +1498,25 @@ lv_obj_t* make_radio_panel(lv_obj_t* parent)
     if (launcher_name()) {   /* started by Sentinel or another launcher: offer the way back */
         lv_obj_t* msp = box(mh, 0, 1);
         lv_obj_set_flex_grow(msp, 1);
-        S.leave_btn = make_btn(mh, "", leave_cb, nullptr, C_SURF, C_HI, 260, 40);
+        S.leave_btn = sn_btn(mh, "", leave_cb, nullptr, SN_BTN_NORMAL, LV_SIZE_CONTENT);
         leave_label(false);
     }
-    lv_obj_t* tr = box(mgr, lv_pct(100), 56);
-    flex_row(tr);
+    /* The Connection chooser: the label and two equal-width chips fill the row, the hint sits under them. */
+    lv_obj_t* tr = box(mgr, lv_pct(100), LV_SIZE_CONTENT);
+    flex_col(tr);
     lv_obj_set_style_pad_hor(tr, 20, 0);
-    lv_obj_set_style_pad_column(tr, 12, 0);
+    lv_obj_set_style_pad_ver(tr, 8, 0);          /* room for the keyboard focus ring */
+    lv_obj_set_style_pad_row(tr, 4, 0);
     hairline_side(tr, LV_BORDER_SIDE_BOTTOM);
-    label(tr, "Connection", FONT_META, C_DIM);
-    S.tr_btn[0] = make_btn(tr, "1  BLE radio", transport_cb, (void*)(intptr_t)TRANSPORT_BLE, C_SURF, C_HI, 190, 40);
-    S.tr_btn[1] = make_btn(tr, "2  This Tab5's LoRa module", transport_cb, (void*)(intptr_t)TRANSPORT_LOCAL, C_SURF, C_HI, 320, 40);
-    label(tr, "keyboard: 1 / 2 or Tab, then Enter", FONT_META, C_DIM);
+    lv_obj_t* trow = box(tr, lv_pct(100), GFX_CHIP_H);
+    flex_row(trow);
+    lv_obj_set_style_pad_column(trow, 12, 0);
+    label(trow, "Connection", GFX_F_SM, GFX_C_MUTED);
+    S.tr_btn[0] = sn_btn(trow, "1  BLE radio", transport_cb, (void*)(intptr_t)TRANSPORT_BLE, SN_BTN_CHIP, 0);
+    S.tr_btn[1] = sn_btn(trow, "2  This Tab5's LoRa module", transport_cb, (void*)(intptr_t)TRANSPORT_LOCAL, SN_BTN_CHIP, 0);
+    lv_obj_set_flex_grow(S.tr_btn[0], 1);
+    lv_obj_set_flex_grow(S.tr_btn[1], 1);
+    label(tr, "keyboard: 1 / 2 or Tab, then Enter", GFX_F_SM, GFX_C_MUTED);
     lv_obj_t* mlist = box(mgr, lv_pct(100), 0);
     lv_obj_set_flex_grow(mlist, 1);
     flex_col(mlist);
@@ -1812,7 +1854,7 @@ lv_group_t* ui_kbd_attach(void)
     lv_style_init(&g_focus_style);
     lv_style_set_outline_width(&g_focus_style, 3);
     lv_style_set_outline_pad(&g_focus_style, 2);
-    lv_style_set_outline_color(&g_focus_style, lv_color_hex(C_HI));
+    lv_style_set_outline_color(&g_focus_style, lv_color_hex(GFX_C_TEXT));
     lv_style_set_outline_opa(&g_focus_style, LV_OPA_COVER);
 
     g_grp = lv_group_create();
