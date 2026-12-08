@@ -212,7 +212,7 @@ void ble_transport_send_text(const char* text)
         ESP_LOGW(TAG, "send_text ignored — not connected");
         return;
     }
-    app_state_add_message(s_my_num, text, true, esp_timer_get_time());   /* local echo */
+    app_state_add_message(s_my_num, MESH_BROADCAST, text, true, esp_timer_get_time());   /* local echo */
 
     uint8_t buf[256];
     size_t n = mesh_encode_text(text, buf, sizeof(buf));
@@ -370,7 +370,7 @@ static void handle_event(const mesh_event_t* ev, uint16_t len)
     case MESH_EV_TEXT:
         ESP_LOGW(TAG, "TEXT from 0x%08lx: \"%s\"",
                  (unsigned long)ev->u.text.from, ev->u.text.text);
-        app_state_add_message(ev->u.text.from, ev->u.text.text,
+        app_state_add_message(ev->u.text.from, ev->u.text.to, ev->u.text.text,
                               ev->u.text.from == s_my_num, esp_timer_get_time());
         break;
     case MESH_EV_POSITION:

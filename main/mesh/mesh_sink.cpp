@@ -35,7 +35,7 @@ void mesh_sink_feed(const uint8_t* data, size_t len)
         break;
     }
     case MESH_EV_TEXT:
-        app_state_add_message(ev.u.text.from, ev.u.text.text, ev.u.text.from == s_my_num, t);
+        app_state_add_message(ev.u.text.from, ev.u.text.to, ev.u.text.text, ev.u.text.from == s_my_num, t);
         break;
     case MESH_EV_POSITION:
         app_state_set_node_position(ev.u.position.from, &ev.u.position.pos, t);

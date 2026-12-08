@@ -1004,7 +1004,14 @@ void add_bubble(lv_obj_t* parent, const msg_rec_t* m)
     if (!m->is_self) {
         char who[16];
         sender_name(m->from, who, sizeof(who));
-        label(col, who, FONT_META, C_MID);
+        if (mesh_text_is_direct(m->to)) {
+            /* A direct message to us. The composer only sends to the channel, so say so on the message. */
+            char head[96];
+            snprintf(head, sizeof(head), "%s  DIRECT to you. Replies from here go to the whole channel", who);
+            label(col, head, FONT_META, C_AMBER);
+        } else {
+            label(col, who, FONT_META, C_MID);
+        }
     }
 
     lv_obj_t* bub = box(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);

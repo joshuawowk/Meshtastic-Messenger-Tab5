@@ -69,8 +69,15 @@ typedef struct {
 
 typedef struct {
     uint32_t from;
+    uint32_t to;          /* destination node num; 0xffffffff = broadcast on the channel */
     char     text[233];   /* Meshtastic Data payload max  */
 } mesh_text_t;
+
+#define MESH_BROADCAST 0xffffffffu
+
+/* True when a received text was addressed to one node (a direct message) rather than to the channel. to == 0 means
+ * the destination is unknown, which is not treated as direct. Callers must not apply it to our own messages. */
+static inline bool mesh_text_is_direct(uint32_t to) { return to != 0 && to != MESH_BROADCAST; }
 
 typedef struct {
     mesh_event_kind_t kind;

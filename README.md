@@ -28,7 +28,8 @@ and HCI tunnelled over the hosted link.
 - **Nodes** — live, sortable list (signal, hops, last-heard) with a detail view:
   SNR / hops / last-heard / battery, GPS position, and device metrics.
 - **Chat** — send/receive broadcast text on the primary channel with an
-  on-screen keyboard.
+  on-screen keyboard. A direct message sent to this node is shown too, marked "DIRECT to you". The app
+  cannot send a direct message yet: everything typed in the composer goes to the whole channel.
 - **Tab5 Keyboard** — the whole UI works from it: arrows / Tab (Shift+Tab back) move, Enter presses, Esc goes back,
   Ctrl+D shows the diagnostics strip, and typing fills the chat composer and the PIN.
 - **Local LoRa node** — run Meshtastic on the Tab5's own LoRa module, no separate radio needed.
@@ -152,7 +153,8 @@ The node (`components/mt_node`) and the module driver (`components/mt_radio`, bu
   module is found the Radio tab says "No LoRa module found on the Stamp pads"; switch back to BLE the same way.
 - **Identity:** the node number comes from the chip's MAC address (as in the firmware), names default to "Meshtastic xxxx",
   and an X25519 key pair for direct-message encryption is generated on first start and kept in NVS (namespace `mtlocal`).
-  Direct messages use the shared-key (PKI) encryption when the peer's key is known.
+  Received direct messages are decrypted with the shared-key (PKI) encryption when the peer's key is known. The node
+  engine can send direct messages, but the chat screen has no way to address one: it sends channel broadcasts only.
 - **Not in local mode:** channels other than LongFast, admin/config from a phone, position and telemetry broadcasts, MQTT,
   next-hop routing. The node database is rebuilt from the air after each start.
 
