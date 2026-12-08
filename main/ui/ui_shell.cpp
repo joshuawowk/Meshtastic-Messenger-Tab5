@@ -1506,9 +1506,10 @@ lv_obj_t* make_radio_panel(lv_obj_t* parent)
     flex_col(tr);
     lv_obj_set_style_pad_hor(tr, 20, 0);
     lv_obj_set_style_pad_ver(tr, 8, 0);          /* room for the keyboard focus ring */
-    lv_obj_set_style_pad_row(tr, 4, 0);
+    lv_obj_set_style_pad_row(tr, 8, 0);
     hairline_side(tr, LV_BORDER_SIDE_BOTTOM);
     lv_obj_t* trow = box(tr, lv_pct(100), GFX_CHIP_H);
+    lv_obj_add_flag(trow, LV_OBJ_FLAG_OVERFLOW_VISIBLE);   /* the chips' focus ring is 5 px outside them */
     flex_row(trow);
     lv_obj_set_style_pad_column(trow, 12, 0);
     label(trow, "Connection", GFX_F_SM, GFX_C_MUTED);
