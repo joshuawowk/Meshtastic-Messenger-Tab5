@@ -7,7 +7,7 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
-#include "esp_system.h"
+#include "sentinel_leave.h"
 
 static const char* TAG = "launcher";
 
@@ -47,5 +47,5 @@ void launcher_return(void)
         if (err != ESP_OK) ESP_LOGE(TAG, "erase otadata: %s", esp_err_to_name(err));
     }
     ESP_LOGI(TAG, "returning to %s", launcher_name());
-    esp_restart();
+    sentinel_leave();
 }

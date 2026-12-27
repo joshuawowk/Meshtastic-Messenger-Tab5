@@ -40,7 +40,8 @@ checks that the image version equals the tag, and publishes `MeshtasticMessenger
 This repo is public: never point it at self-hosted runners.
 
 **Under a launcher** the NVS partition is the launcher's and every app shares it: never erase it (`main.cpp` erases
-only when flashed on its own). "Return to Sentinel / Launcher" blanks otadata and restarts.
+only when flashed on its own). "Return to Sentinel / Launcher" blanks otadata and restarts; under Sentinel
+the restart ends in a core reset of the app's own (`main/board/sentinel_leave.c`, sentinel-bootloader issue 194).
 
 ### Commit before every build
 

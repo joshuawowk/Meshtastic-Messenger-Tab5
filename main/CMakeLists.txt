@@ -5,6 +5,7 @@ idf_component_register(
         "board/keyboard.cpp"
         "board/keypad.cpp"
         "board/launcher.cpp"
+        "board/sentinel_leave.c"
         "ui/ui_shell.cpp"
         "app/app_state.cpp"
         "app/settings.cpp"
@@ -41,3 +42,6 @@ idf_component_register(
         esp_partition
         app_update
 )
+
+# The way back to Sentinel ends in a core reset of the app's own (board/sentinel_leave.c).
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_restart_noos")
