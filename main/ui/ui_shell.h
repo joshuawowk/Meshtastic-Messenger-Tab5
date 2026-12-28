@@ -36,6 +36,10 @@ void ui_start(void);
 lv_group_t* ui_kbd_attach(void);
 uint32_t ui_kbd_filter(uint32_t key);
 
+/* For the console, with the LVGL lock held: controls in the focus group, bubbles in the chat. */
+int ui_kbd_controls(void);
+uint32_t ui_chat_bubbles(void);
+
 #ifdef __cplusplus
 }
 #endif

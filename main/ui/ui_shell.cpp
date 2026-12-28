@@ -112,7 +112,7 @@ struct ShellState {
     lv_obj_t* pin_key[11] = {};       /* PIN pad: digits 0-9, [10] = backspace */
     lv_obj_t* pin_cancel  = nullptr;
     lv_obj_t* pin_connect = nullptr;
-    char      local_shown[64] = {};   /* local-radio status text currently drawn */
+    char      local_shown[128] = {};   /* local-radio status text currently drawn */
     lv_obj_t* disco_list = nullptr;
     lv_obj_t* pin_disp   = nullptr;
     lv_obj_t* pin_dev    = nullptr;   /* name of the device being paired */
@@ -1030,11 +1030,11 @@ void add_bubble(lv_obj_t* parent, const msg_rec_t* m)
  * steady-state path) and scroll to the newest. */
 void append_messages(void)
 {
-    uint32_t total = app_state_msg_total();
-    if (total == S.msg_seen || !S.chat_list) return;
+    if (app_state_msg_total() == S.msg_seen || !S.chat_list) return;
 
     static msg_rec_t buf[APP_MAX_MSGS];
-    uint32_t n         = app_state_copy_messages(buf, APP_MAX_MSGS);
+    uint32_t total     = 0;   /* read with the copy: a message arriving in between is neither lost nor doubled */
+    uint32_t n         = app_state_copy_messages(buf, APP_MAX_MSGS, &total);
     uint32_t new_count = total - S.msg_seen;
     if (new_count > n) {                          /* first load or dropped gap */
         lv_obj_clean(S.chat_list);
@@ -1043,6 +1043,9 @@ void append_messages(void)
         for (uint32_t i = n - new_count; i < n; i++) add_bubble(S.chat_list, &buf[i]);
     }
     S.msg_seen = total;
+
+    /* as many bubbles as the message ring holds: the oldest go */
+    while (lv_obj_get_child_count(S.chat_list) > APP_MAX_MSGS) lv_obj_delete(lv_obj_get_child(S.chat_list, 0));
 
     uint32_t cnt = lv_obj_get_child_count(S.chat_list);
     if (cnt) lv_obj_scroll_to_view(lv_obj_get_child(S.chat_list, cnt - 1), LV_ANIM_OFF);
@@ -1292,7 +1295,7 @@ void rebuild_manager(void)
     bool local = settings_get_transport() == TRANSPORT_LOCAL;
     if (S.mgr_foot) (local ? lv_obj_add_flag : lv_obj_clear_flag)(S.mgr_foot, LV_OBJ_FLAG_HIDDEN);
     if (local) {
-        char st[64];
+        char st[128];
         local_transport_status_text(st, sizeof(st));
         snprintf(S.local_shown, sizeof(S.local_shown), "%s", st);
         lv_obj_t* w = label(S.mgr_list, "", FONT_BODY, local_transport_state() == LOCAL_READY ? C_HI : C_AMBER);
@@ -1576,7 +1579,7 @@ void radio_refresh(void)
 
     /* local radio: redraw the manager card when its status text changes */
     if (S.radio_view == 0 && settings_get_transport() == TRANSPORT_LOCAL) {
-        char st[64];
+        char st[128];
         local_transport_status_text(st, sizeof(st));
         if (strcmp(st, S.local_shown) != 0) rebuild_manager();
     }
@@ -1802,6 +1805,10 @@ uint32_t kb_text(uint32_t key, lv_obj_t* focused)
 }
 
 }  // namespace
+
+int ui_kbd_controls(void) { return g_grp ? (int)lv_group_get_obj_count(g_grp) : 0; }
+
+uint32_t ui_chat_bubbles(void) { return S.chat_list ? lv_obj_get_child_count(S.chat_list) : 0; }
 
 lv_group_t* ui_kbd_attach(void)
 {

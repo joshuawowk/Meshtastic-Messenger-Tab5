@@ -1,0 +1,18 @@
+menu "Sentinel app information"
+
+    config SAPP_REPO_URL
+        string "GitHub repository Sentinel updates this app from"
+        default ""
+        help
+            Embedded in the image (see sentinel_app.h). Sentinel Bootloader offers updates
+            from this repository's releases. Format: https://github.com/<owner>/<repo>
+            Each app sets its own in sdkconfig.defaults; empty means no updates are offered.
+
+    config SAPP_ASSET
+        string "Release file to install (empty: <project name>.bin)"
+        default ""
+        help
+            The release asset Sentinel installs. Empty means "<project name>.bin", for
+            example sentinel-kvm.bin.
+
+endmenu
