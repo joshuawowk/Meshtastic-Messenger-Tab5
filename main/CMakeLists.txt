@@ -6,6 +6,7 @@ idf_component_register(
         "board/keypad.cpp"
         "board/launcher.cpp"
         "board/sentinel_leave.c"
+        "board/sentinel_bus.c"
         "ui/ui_shell.cpp"
         "app/app_state.cpp"
         "app/settings.cpp"
@@ -41,7 +42,14 @@ idf_component_register(
         esp_system
         esp_partition
         app_update
+        esp_mm
+        esp_rom
+        hal
+        riscv
+        soc
 )
 
 # The way back to Sentinel ends in a core reset of the app's own (board/sentinel_leave.c).
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_restart_noos")
+# The DMA bus is quiet before every restart, and tested at every start (board/sentinel_bus.c).
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-u sentinel_bus_quiet" "-Wl,--wrap=esp_reset_reason")

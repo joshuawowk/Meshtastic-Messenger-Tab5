@@ -32,6 +32,7 @@
 #include "settings.h"
 #include "ble_transport.h"
 #include "local_transport.h"
+#include "sentinel_bus.h"
 
 static const char* TAG = "mt-messenger";
 
@@ -40,6 +41,7 @@ static m5::tab5::m5tab5_component s_board;
 extern "C" void app_main(void)
 {
     ESP_LOGI(TAG, "Meshtastic Messenger %s", esp_app_get_description()->version);
+    sentinel_bus_log();
 
     app_state_init();
 

@@ -2,7 +2,8 @@
  * Meshtastic Messenger
  * SPDX-License-Identifier: GPL-3.0-only
  *
- * Host test of sentinel_leave.c (included): which restart takes the step, and the order of its register writes.
+ * Host test of sentinel_leave.c (included): which restart takes the step, the order of its register writes, and that
+ * the DMA bus is quiet before either reset.
  */
 #include <setjmp.h>
 #include <stdbool.h>
@@ -44,6 +45,9 @@ static const esp_partition_t *esp_partition_find_first(int type, int subtype, co
 }
 static void rv_utils_intr_global_disable(void) { step("irq-off", ""); }
 static void esp_rom_software_reset_system(void) { step("core-reset", ""); longjmp(s_out, 1); }
+static uint32_t sentinel_bus_quiet(void) { step("bus-quiet", ""); return 0; }
+static int esp_cpu_get_core_id(void) { return 1; }
+static void esp_cpu_unstall(int core) { step("unstall-core", core == 0 ? "0" : "?"); }     /* or the ROM never starts */
 static void esp_restart(void) __attribute__((noreturn));
 
 #define SENTINEL_LEAVE_HOST_TEST
@@ -76,25 +80,28 @@ static void expect(void (*leave)(void), const char *want)
 
 #define GATES "irq-off +HP_SYS_CLKRST_REG_PSRAM_SYS_CLK_EN +HP_SYS_CLKRST_REG_PSRAM_PLL_CLK_EN " \
               "+HP_SYS_CLKRST_REG_PSRAM_CORE_CLK_EN +HP_SYS_CLKRST_REG_TIMERGRP0_APB_CLK_EN " \
-              "+HP_SYS_CLKRST_REG_TIMERGRP0_WDT_CLK_EN LP_SYSTEM_REG_LP_STORE15_REG=0 "
+              "+HP_SYS_CLKRST_REG_TIMERGRP0_WDT_CLK_EN LP_SYSTEM_REG_LP_STORE15_REG=0 bus-quiet "
 #define USB   "+LP_CLKRST_RST_EN_USB_OTG20 +LP_CLKRST_RST_EN_USB_OTG20_PHY -LP_CLKRST_RST_EN_USB_OTG20_PHY " \
               "-LP_CLKRST_RST_EN_USB_OTG20 -HP_SYS_CLKRST_REG_USB_OTG20_SYS_CLK_EN -LP_CLKRST_USB_OTG20_PHYREF_CLK_EN "
-#define END   "+LP_CLKRST_RST_EN_SDMMC -LP_CLKRST_RST_EN_SDMMC core-reset"
+#define OLD   "bus-quiet old-way"
+#define END   "+LP_CLKRST_RST_EN_SDMMC -LP_CLKRST_RST_EN_SDMMC unstall-core0 core-reset"
 
 int main(void)
 {
     s_factory = true;                               /* another launcher: its marker is not ours */
-    expect(sentinel_leave, "handlers old-way");
+    expect(sentinel_leave, "handlers " OLD);
     s_factory = false;                              /* flashed on its own */
-    expect(sentinel_leave, "handlers old-way");
+    expect(sentinel_leave, "handlers " OLD);
     s_sentinel = true;
     expect(sentinel_leave, "handlers " GATES END);  /* the marker goes before anything that could hang */
     expect(sentinel_leave_step, GATES END);
     s_usb_host = true;                              /* a USB host left running */
     expect(sentinel_leave, "handlers " GATES USB END);
-    expect(esp_restart, "handlers old-way");        /* any other restart starts the app again */
-    s_panic = true;                                 /* a panic on the way out stays a crash */
-    expect(sentinel_leave, "handlers old-way");
+    expect(esp_restart, "handlers " OLD);           /* any other restart starts the app again */
+    s_panic = true;                                 /* a panic on the way out stays a crash, with a quiet bus */
+    expect(sentinel_leave, "handlers " OLD);
+    s_sentinel = false;                             /* and a panic without Sentinel */
+    expect(esp_restart, "handlers " OLD);
     printf("sentinel_leave: %s\n", s_failed ? "FAILED" : "ok");
     return s_failed != 0;
 }
