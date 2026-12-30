@@ -181,10 +181,13 @@ static IRAM_ATTR void rwdt_arm(rwdt_use_t use)
     if (use == RWDT_SLEEP) {
         REG_CLR_BIT(LP_WDT_CONFIG0_REG, LP_WDT_WDT_PAUSE_IN_SLP);
     }
-    if (use != RWDT_RESTART) {
+    if (use == RWDT_RESTART) {
+        /* This path starts the watchdog through flash-boot mode, not through wdt_hal_enable(), which would clear the
+         * count first. Clear it here, or the first stage ends early by whatever the count already holds. */
+        wdt_hal_feed(&w);
+    } else {
         wdt_hal_enable(&w);
     }
-    wdt_hal_feed(&w);           /* the times above count from now, not from what the counter had reached */
     wdt_hal_write_protect_enable(&w);
 }
 

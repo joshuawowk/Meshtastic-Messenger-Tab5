@@ -19,7 +19,8 @@ Changes here since the copy:
   here under this directory's MIT license. `sentinel_leave.c` calls it, as does the panic handler
   (`crashlog.c`) before it resets the USB controllers, `sapp_init()` logs what it found, and `board_restart()` in
   `../tab5_board` goes through it.
-- `sentinel_bus.c` feeds the RTC watchdog when it arms it, so that its times count from that moment.
+- `sentinel_bus.c` clears the RTC watchdog's count on the restart path with ESP-IDF's `wdt_hal_feed()`: it is the one path
+  that does not go through `wdt_hal_enable()`, which clears the count itself.
 - `sapp_return_to_launcher()` calls the app's `launcher_return()` first (weak), so the console's
   `launcher` command leaves the way the app's own button does.
 
