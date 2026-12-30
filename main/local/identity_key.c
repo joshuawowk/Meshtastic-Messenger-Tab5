@@ -15,8 +15,11 @@ static idkey_result_t without_key(uint8_t priv[32], idkey_result_t why)
 
 void identity_key_seed(const idkey_rng_t *rng, void *ctx, const void *extra, size_t extra_len, uint8_t seed[32])
 {
-    uint8_t raw[32];
+    /* Just after the source is switched on the converter has made only a few samples, so wait before drawing, and draw
+     * more than the seed needs. */
+    uint8_t raw[64];
     rng->source_on(ctx);
+    rng->wait_ms(ctx, 10);
     rng->fill(ctx, raw, sizeof(raw));
     rng->source_off(ctx);
 

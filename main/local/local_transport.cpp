@@ -92,12 +92,14 @@ bool key_usable(uint8_t key[32])
 }
 
 /* The ESP32-P4 has no radio, so once the app runs, ESP-IDF calls the output of esp_random() truly random only while
- * an entropy source is on. This one takes the ADC: the app uses no ADC (the Tab5's battery monitor is on I2C), and
- * it is off again as soon as the bytes are drawn. */
+ * an entropy source is on. This one takes the ADC. With ESP-IDF 5.4.4, which this app builds with,
+ * bootloader_random_disable() takes back only four analog settings: the ADC's clocks and timer stay on. The app uses no
+ * ADC (the Tab5's battery monitor is on I2C); code that adds one has to set it up itself. */
 void rng_on(void*) { bootloader_random_enable(); }
+void rng_wait(void*, unsigned ms) { vTaskDelay(pdMS_TO_TICKS(ms) + 1); } // + 1: the first tick is partial
 void rng_fill(void*, void* out, size_t len) { esp_fill_random(out, len); }
 void rng_off(void*) { bootloader_random_disable(); }
-constexpr idkey_rng_t kKeyRng = {rng_on, rng_fill, rng_off};
+constexpr idkey_rng_t kKeyRng = {rng_on, rng_wait, rng_fill, rng_off};
 
 /* Runs only when identity_key_load() finds no usable key. */
 bool key_make(uint8_t key[32])

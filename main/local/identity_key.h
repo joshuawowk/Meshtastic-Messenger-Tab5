@@ -35,11 +35,12 @@ typedef enum {
  * source is the SAR ADC (ESP-IDF, "Random Number Generation"), so the ADC is in use between `source_on` and `source_off`. */
 typedef struct {
     void (*source_on)(void *ctx);
+    void (*wait_ms)(void *ctx, unsigned ms); /* at least this long */
     void (*fill)(void *ctx, void *out, size_t len);
     void (*source_off)(void *ctx);
 } idkey_rng_t;
 
-/* 32 bytes to make a new key from: SHA-256 over 32 random bytes and `extra` (what else this Tab5 knows: its chip
+/* 32 bytes to make a new key from: SHA-256 over 64 random bytes and `extra` (what else this Tab5 knows: its chip
  * id, the time). Hashed together, `extra` can only add to what the random bytes give. */
 void identity_key_seed(const idkey_rng_t *rng, void *ctx, const void *extra, size_t extra_len, uint8_t seed[32]);
 

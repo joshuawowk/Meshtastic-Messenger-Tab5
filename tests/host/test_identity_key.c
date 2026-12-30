@@ -39,18 +39,23 @@ static bool make(uint8_t key[32]) { memset(key, ++next_key, 32); return true; }
 static const idkey_ops_t OPS = {rd, wr, usable, make};
 
 /* The source of randomness, faked: it records the order of the calls and whether it was left on. */
-static char calls[64];
+static char calls[256];
 static bool source_is_on;
 static uint8_t raw_byte = 0x11;
 static void source_on(void *ctx) { (void)ctx; strcat(calls, "on "); source_is_on = true; }
+static void wait_ms(void *ctx, unsigned ms)
+{
+    (void)ctx;
+    snprintf(calls + strlen(calls), sizeof(calls) - strlen(calls), "wait%u ", ms);
+}
 static void fill(void *ctx, void *out, size_t len)
 {
     (void)ctx;
-    strcat(calls, source_is_on ? "fill " : "fill-without-source ");
+    snprintf(calls + strlen(calls), sizeof(calls) - strlen(calls), "%s%u ", source_is_on ? "fill" : "fill-without-source", (unsigned)len);
     memset(out, raw_byte, len);
 }
 static void source_off(void *ctx) { (void)ctx; strcat(calls, "off "); source_is_on = false; }
-static const idkey_rng_t RNG = {source_on, fill, source_off};
+static const idkey_rng_t RNG = {source_on, wait_ms, fill, source_off};
 
 static bool seeded_make(uint8_t key[32]) { identity_key_seed(&RNG, NULL, "id", 2, key); return true; }
 
@@ -105,7 +110,7 @@ int main(void)
     /* A new key: the source is on for the draw and off afterwards. */
     store_t none = {0};
     CHECK(identity_key_load(&seeded, &none, priv) == IDKEY_CREATED);
-    CHECK(!strcmp(calls, "on fill off ") && !source_is_on);
+    CHECK(!strcmp(calls, "on wait10 fill64 off ") && !source_is_on);
 
     /* The seed depends on the random bytes and on what else goes in. */
     uint8_t a[32], b[32], c[32];
