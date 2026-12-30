@@ -5,8 +5,6 @@ idf_component_register(
         "board/keyboard.cpp"
         "board/keypad.cpp"
         "board/launcher.cpp"
-        "board/sentinel_leave.c"
-        "board/sentinel_bus.c"
         "ui/ui_shell.cpp"
         "app/app_state.cpp"
         "app/settings.cpp"
@@ -14,6 +12,8 @@ idf_component_register(
         "mesh/mesh_sink.cpp"
         "ble/ble_transport.cpp"
         "local/local_transport.cpp"
+        "local/identity_key.c"
+        "dev/app_console.cpp"
     INCLUDE_DIRS
         "."
         "board"
@@ -22,10 +22,12 @@ idf_component_register(
         "mesh"
         "ble"
         "local"
+        "dev"
     # esp_driver_sdmmc: esp_hosted.h transitively includes driver/sdmmc_host.h
     # but esp_hosted doesn't propagate it, so we pull it in here.
     REQUIRES
         nvs_flash
+        sapp_core
         bt
         esp_hosted
         esp_wifi_remote
@@ -48,8 +50,3 @@ idf_component_register(
         riscv
         soc
 )
-
-# The way back to Sentinel ends in a core reset of the app's own (board/sentinel_leave.c).
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_restart_noos")
-# The DMA bus is quiet before every restart, and tested at every start (board/sentinel_bus.c).
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-u sentinel_bus_quiet" "-Wl,--wrap=esp_reset_reason")

@@ -20,6 +20,7 @@
 #include "mt_node.h"
 #include "mt_radio.h"
 #include "nvs.h"
+#include "identity_key.h"
 
 static const char* TAG = "local";
 static const char* NS = "mtlocal"; // NVS namespace: "priv" (32-byte X25519 key), optional "lname" / "sname"
@@ -36,7 +37,7 @@ constexpr uint32_t kMaxWaitMs = 100;
 struct TextMsg { char text[kTextMax]; };
 
 volatile local_state_t s_state = LOCAL_OFF;
-char s_status[64] = "";
+char s_status[128] = "";
 QueueHandle_t s_text_q = nullptr;
 mt_radio_t* s_radio = nullptr;
 mt_node_t* s_node = nullptr;
@@ -54,30 +55,54 @@ void to_phone(void*, const uint8_t* data, size_t len) { mesh_sink_feed(data, len
 
 uint32_t now_ms() { return (uint32_t)(esp_timer_get_time() / 1000); }
 
-/* Load the private key from NVS, or make a new one and store it. Returns true when `priv` is usable. */
-bool load_or_make_key(nvs_handle_t h, uint8_t priv[32])
+idkey_result_t s_identity = IDKEY_LOADED;
+
+/* The identity key's store (identity_key.h). ctx: the open NVS handle, 0 when NVS could not be opened. */
+idkey_io_t key_read(void* ctx, uint8_t key[32])
 {
+    nvs_handle_t h = *(nvs_handle_t*)ctx;
+    if (!h) return IDKEY_IO_ERROR;
     size_t len = 32;
-    if (h && nvs_get_blob(h, "priv", priv, &len) == ESP_OK && len == 32) {
-        uint8_t pub[32];
-        uint8_t copy[32];
-        memcpy(copy, priv, 32);
-        if (mt_node_make_keypair(copy, priv, pub) == 0) return true; /* validates the stored key */
-    }
+    esp_err_t e = nvs_get_blob(h, "priv", key, &len);
+    if (e == ESP_OK) return len == 32 ? IDKEY_IO_OK : IDKEY_IO_DAMAGED;
+    if (e == ESP_ERR_NVS_NOT_FOUND) return IDKEY_IO_NOT_FOUND;
+    if (e == ESP_ERR_NVS_INVALID_LENGTH) return IDKEY_IO_DAMAGED;
+    ESP_LOGE(TAG, "read identity key: %s", esp_err_to_name(e));
+    return IDKEY_IO_ERROR;
+}
+
+bool key_write(void* ctx, const uint8_t key[32])
+{
+    nvs_handle_t h = *(nvs_handle_t*)ctx;
+    if (!h) return false;
+    esp_err_t e = nvs_set_blob(h, "priv", key, 32);
+    if (e == ESP_OK) e = nvs_commit(h);
+    if (e != ESP_OK) ESP_LOGE(TAG, "store identity key: %s", esp_err_to_name(e));
+    return e == ESP_OK;
+}
+
+bool key_usable(uint8_t key[32])
+{
+    uint8_t copy[32], pub[32];
+    memcpy(copy, key, 32);
+    bool ok = mt_node_make_keypair(copy, key, pub) == 0;
+    memset(copy, 0, sizeof(copy));
+    return ok;
+}
+
+bool key_make(uint8_t key[32])
+{
     for (int tries = 0; tries < 8; tries++) {
         uint8_t seed[32], pub[32];
         esp_fill_random(seed, sizeof(seed));
-        if (mt_node_make_keypair(seed, priv, pub) == 0) {
-            memset(seed, 0, sizeof(seed));
-            if (h) {
-                nvs_set_blob(h, "priv", priv, 32);
-                nvs_commit(h);
-            }
-            return true;
-        }
+        bool ok = mt_node_make_keypair(seed, key, pub) == 0;
+        memset(seed, 0, sizeof(seed));
+        if (ok) return true;
     }
     return false;
 }
+
+constexpr idkey_ops_t kKeyOps = {key_read, key_write, key_usable, key_make};
 
 void send_want_config(uint32_t id)
 {
@@ -122,7 +147,8 @@ void radio_task(void*)
     cfg.tx_power_dbm = 22;
     nvs_handle_t h = 0;
     if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) h = 0;
-    cfg.has_private_key = load_or_make_key(h, cfg.private_key);
+    s_identity = identity_key_load(&kKeyOps, &h, cfg.private_key);
+    cfg.has_private_key = identity_key_usable(s_identity);
     if (h) {
         size_t l = sizeof(cfg.long_name);
         if (nvs_get_str(h, "lname", cfg.long_name, &l) != ESP_OK) cfg.long_name[0] = 0;
@@ -152,9 +178,11 @@ void radio_task(void*)
              mt_radio_chip_name(mt_radio_chip(s_radio)), plan->freq_hz / 1e6, (unsigned)plan->bw_hz, plan->sf, plan->cr);
     mt_node_start(s_node, now_ms());
     send_want_config(1); /* publishes MyNodeInfo, our NodeInfo, the channel, and (none yet) other nodes */
-    char st[64];
-    snprintf(st, sizeof(st), "Local LoRa: %s", mt_radio_chip_name(mt_radio_chip(s_radio)));
-    set_status(LOCAL_READY, st, CONN_READY, "READY");
+    char st[128];
+    const char* notice = identity_key_notice(s_identity);
+    snprintf(st, sizeof(st), "Local LoRa: %s%s%s", mt_radio_chip_name(mt_radio_chip(s_radio)), notice ? "\n" : "",
+             notice ? notice : "");
+    set_status(LOCAL_READY, st, CONN_READY, identity_key_stage(s_identity));
 
     uint8_t frame[255];
     for (;;) {
@@ -200,6 +228,8 @@ void local_transport_send_text(const char* text)
 }
 
 local_state_t local_transport_state(void) { return s_state; }
+
+int local_transport_identity(void) { return (int)s_identity; }
 
 void local_transport_status_text(char* out, unsigned cap)
 {

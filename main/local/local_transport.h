@@ -23,6 +23,8 @@ void local_transport_start(void);
 void local_transport_send_text(const char* text);
 
 local_state_t local_transport_state(void);
+/* What became of the identity key (identity_key.h, idkey_result_t); meaningful once the radio is ready. */
+int local_transport_identity(void);
 /* One line for the Radio screen, e.g. "No LoRa module found on the Stamp pads". Copies into out. */
 void local_transport_status_text(char* out, unsigned cap);
 

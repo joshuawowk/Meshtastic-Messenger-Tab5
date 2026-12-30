@@ -184,6 +184,7 @@ static IRAM_ATTR void rwdt_arm(rwdt_use_t use)
     if (use != RWDT_RESTART) {
         wdt_hal_enable(&w);
     }
+    wdt_hal_feed(&w);           /* the times above count from now, not from what the counter had reached */
     wdt_hal_write_protect_enable(&w);
 }
 

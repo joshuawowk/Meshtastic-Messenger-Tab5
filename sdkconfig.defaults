@@ -115,3 +115,11 @@ CONFIG_BT_NIMBLE_SM_SC=y
 # only matters if a later change does. FATFS needs long file names for it. ---
 CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_API_ENCODING_UTF_8=y
+
+# The console's screenshot (main/dev/app_console.cpp) renders the screen into its own buffer.
+CONFIG_LV_USE_SNAPSHOT=y
+# The console's `tasks` command (components/sapp_core).
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+# What the launcher reads from the image to offer updates (components/sapp_core).
+CONFIG_SAPP_REPO_URL="https://github.com/joshuawowk/Meshtastic-Messenger-Tab5"
+CONFIG_SAPP_ASSET="MeshtasticMessenger.bin"
