@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include "app_state.h"
+#include "bootloader_random.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -90,11 +91,24 @@ bool key_usable(uint8_t key[32])
     return ok;
 }
 
+/* The ESP32-P4 has no radio, so once the app runs, ESP-IDF calls the output of esp_random() truly random only while
+ * an entropy source is on. This one takes the ADC: the app uses no ADC (the Tab5's battery monitor is on I2C), and
+ * it is off again as soon as the bytes are drawn. */
+void rng_on(void*) { bootloader_random_enable(); }
+void rng_fill(void*, void* out, size_t len) { esp_fill_random(out, len); }
+void rng_off(void*) { bootloader_random_disable(); }
+constexpr idkey_rng_t kKeyRng = {rng_on, rng_fill, rng_off};
+
+/* Runs only when identity_key_load() finds no usable key. */
 bool key_make(uint8_t key[32])
 {
+    struct { int64_t uptime_us; int64_t unix_s; uint8_t mac[8]; } other = {};
+    other.uptime_us = esp_timer_get_time();
+    other.unix_s = time(nullptr);
+    esp_efuse_mac_get_default(other.mac);
     for (int tries = 0; tries < 8; tries++) {
         uint8_t seed[32], pub[32];
-        esp_fill_random(seed, sizeof(seed));
+        identity_key_seed(&kKeyRng, nullptr, &other, sizeof(other), seed);
         bool ok = mt_node_make_keypair(seed, key, pub) == 0;
         memset(seed, 0, sizeof(seed));
         if (ok) return true;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -29,6 +30,18 @@ typedef enum {
     IDKEY_UNREADABLE, /* no key in use, and nothing written */
     IDKEY_UNSAVED     /* no key in use: a new one could not be stored */
 } idkey_result_t;
+
+/* A draw of random bytes with the hardware's source of randomness switched on around it. On the ESP32-P4 that
+ * source is the SAR ADC (ESP-IDF, "Random Number Generation"), so the ADC is in use between `source_on` and `source_off`. */
+typedef struct {
+    void (*source_on)(void *ctx);
+    void (*fill)(void *ctx, void *out, size_t len);
+    void (*source_off)(void *ctx);
+} idkey_rng_t;
+
+/* 32 bytes to make a new key from: SHA-256 over 32 random bytes and `extra` (what else this Tab5 knows: its chip
+ * id, the time). Hashed together, `extra` can only add to what the random bytes give. */
+void identity_key_seed(const idkey_rng_t *rng, void *ctx, const void *extra, size_t extra_len, uint8_t seed[32]);
 
 /* Fills `priv` for LOADED, CREATED and REPLACED; otherwise zeroes it and the node runs without a key
  * (no encrypted direct messages, no public key announced) rather than under an identity it would lose. */

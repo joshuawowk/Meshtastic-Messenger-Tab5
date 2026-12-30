@@ -27,6 +27,7 @@ idf_component_register(
     # but esp_hosted doesn't propagate it, so we pull it in here.
     REQUIRES
         nvs_flash
+        bootloader_support
         sapp_core
         bt
         esp_hosted

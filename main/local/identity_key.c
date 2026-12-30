@@ -5,10 +5,27 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "mt/sha256.h"
+
 static idkey_result_t without_key(uint8_t priv[32], idkey_result_t why)
 {
     memset(priv, 0, 32);
     return why;
+}
+
+void identity_key_seed(const idkey_rng_t *rng, void *ctx, const void *extra, size_t extra_len, uint8_t seed[32])
+{
+    uint8_t raw[32];
+    rng->source_on(ctx);
+    rng->fill(ctx, raw, sizeof(raw));
+    rng->source_off(ctx);
+
+    mt_sha256_ctx_t h;
+    mt_sha256_init(&h);
+    mt_sha256_update(&h, raw, sizeof(raw));
+    mt_sha256_update(&h, extra, extra_len);
+    mt_sha256_final(&h, seed);
+    memset(raw, 0, sizeof(raw));
 }
 
 idkey_result_t identity_key_load(const idkey_ops_t *ops, void *ctx, uint8_t priv[32])
