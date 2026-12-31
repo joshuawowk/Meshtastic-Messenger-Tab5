@@ -12,6 +12,8 @@ idf_component_register(
         "mesh/mesh_sink.cpp"
         "ble/ble_transport.cpp"
         "local/local_transport.cpp"
+        "local/identity_key.c"
+        "dev/app_console.cpp"
     INCLUDE_DIRS
         "."
         "board"
@@ -20,10 +22,13 @@ idf_component_register(
         "mesh"
         "ble"
         "local"
+        "dev"
     # esp_driver_sdmmc: esp_hosted.h transitively includes driver/sdmmc_host.h
     # but esp_hosted doesn't propagate it, so we pull it in here.
     REQUIRES
         nvs_flash
+        bootloader_support
+        sapp_core
         bt
         esp_hosted
         esp_wifi_remote
@@ -40,4 +45,9 @@ idf_component_register(
         esp_system
         esp_partition
         app_update
+        esp_mm
+        esp_rom
+        hal
+        riscv
+        soc
 )

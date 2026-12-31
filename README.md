@@ -158,11 +158,20 @@ The node (`components/mt_node`) and the module driver (`components/mt_radio`, bu
 - **Not in local mode:** channels other than LongFast, admin/config from a phone, position and telemetry broadcasts, MQTT,
   next-hop routing. The node database is rebuilt from the air after each start.
 
+## Console
+
+The app answers Sentinel's line console on USB-C (`sentinelctl.py`): `info`, `shot`, `tap`, `kbd`, `launcher`,
+`restart`, `logs` and `meshtastic` (radio state and counts; no message texts, keys or node names). `shot` pictures
+whatever is on the screen, messages included.
+
 ## License
 
 This project is licensed under the [GNU General Public License v3.0](LICENSE).
 
 Bundled third-party code keeps its own license:
+
+- `components/sapp_core` — Sentinel's app core (the console), MIT (`components/LICENSE-sentinel-components.txt`,
+  `components/sapp_core/VENDORED.md`)
 
 - `components/m5_tab5_component`, `components/m5_tab5_keyboard_component` —
   M5Stack, MIT / Apache-2.0 (see SPDX headers)

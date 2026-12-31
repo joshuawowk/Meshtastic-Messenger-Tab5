@@ -75,6 +75,22 @@ jobs:
         with:
           images: dist/${{ env.ASSET }}.bin
           key: ${{ secrets.SENTINEL_APP_SIGNING_KEY_PEM }}
+      - name: Third-party notices
+        uses: joshuawowk/sentinel-components/tools/app-notices@00b46d915fa2f15a7d06aeb075981e2da7606003
+        with:
+          output: dist/THIRD-PARTY-NOTICES.md
+          name: Meshtastic Messenger
+      - name: Notices of the code only this app carries
+        run: |
+          # The action above covers ESP-IDF, LVGL and the registry components.
+          for f in LICENSE third_party/RadioLib/license.txt \
+              components/meshtastic_protos/nanopb/LICENSE.txt; do
+            [ -f "$f" ] || { echo "missing $f"; exit 1; }
+            printf '\n\n## %s\n\n```text\n' "$f"
+            cat "$f"
+            printf '\n```\n'
+          done >> dist/THIRD-PARTY-NOTICES.md
+          wc -l dist/THIRD-PARTY-NOTICES.md
       - name: Checksums and notes
         run: |
           (cd dist && sha256sum "$ASSET.bin" "$ASSET-merged.bin" > SHA256SUMS.txt && cat SHA256SUMS.txt)
@@ -109,3 +125,4 @@ jobs:
             dist/${{ env.ASSET }}.bin
             dist/${{ env.ASSET }}-merged.bin
             dist/SHA256SUMS.txt
+            dist/THIRD-PARTY-NOTICES.md
