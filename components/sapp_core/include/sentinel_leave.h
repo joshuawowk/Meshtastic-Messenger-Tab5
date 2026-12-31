@@ -1,6 +1,6 @@
 /*
- * Meshtastic Messenger
- * SPDX-License-Identifier: GPL-3.0-only
+ * SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Joshua Wowk
  *
  * The last step of the way back to Sentinel's launcher (sentinel_leave.c).
  */

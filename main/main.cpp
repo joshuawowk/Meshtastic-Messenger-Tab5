@@ -33,6 +33,7 @@
 #include "ble_transport.h"
 #include "local_transport.h"
 #include "sentinel_bus.h"
+#include "app_console.h"
 
 static const char* TAG = "mt-messenger";
 
@@ -72,6 +73,9 @@ extern "C" void app_main(void)
     /* Display + LVGL shell first, so chrome is visible while the radio connects. */
     ESP_ERROR_CHECK(app_lcd_lvgl_init(s_board));
     ui_start();
+
+    /* The shared Sentinel console on USB (sentinelctl.py); before the keyboard, so injected taps count as touches. */
+    app_console_start();
 
     /* Physical Tab5 keyboard (optional accessory) — an LVGL keypad input device
      * and a focus group over the whole UI (board/keypad.cpp, ui_kbd_attach()).
